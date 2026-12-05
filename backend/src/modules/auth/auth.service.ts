@@ -157,9 +157,7 @@ export class AuthService {
     };
   }
 
-  /**
-   * Rotates a valid refresh token and detects reuse of already-rotated tokens.
-   */
+  // Rotates a valid refresh token and detects reuse of already-rotated tokens.
   async refresh(input: RefreshInput): Promise<LoginResult> {
     const { refreshToken, userAgent, ipAddress } = input;
     const tokenHash = hashRefreshToken(refreshToken);
@@ -288,9 +286,7 @@ export class AuthService {
     };
   }
 
-  /**
-   * Idempotently revokes the current session matching the given refresh token.
-   */
+  // Idempotently revokes the current session matching the given refresh token.
   async logout(refreshToken: string): Promise<void> {
     const tokenHash = hashRefreshToken(refreshToken);
 

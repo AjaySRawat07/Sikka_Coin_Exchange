@@ -2,6 +2,8 @@ import express, { type Request, type Response, type NextFunction } from "express
 import cookieParser from "cookie-parser";
 import prisma from "./config/prisma.js";
 import authRoutes from "./modules/auth/auth.routes.js";
+import walletRoutes from "./modules/wallet/wallet.routes.js";
+import depositRoutes from "./modules/deposit/deposit.routes.js";
 import { AppError } from "./utils/errors.js";
 
 const app = express();
@@ -13,19 +15,21 @@ app.use(cookieParser());
 
 
 app.use("/api/auth", authRoutes);
+app.use("/api/wallets", walletRoutes);
+app.use("/api/deposits", depositRoutes);
 
 app.get("/health", async (_req: Request, res: Response) => {
-    try {
-        await prisma.$queryRaw`SELECT 1`;
-        res.status(200).json({ status: "healthy", database: "connected" });
-    } catch (error) {
-        console.error("Health check error:", error);
-        res.status(503).json({ status: "unhealthy", database: "disconnected" });
-    }
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({ status: "healthy", database: "connected" });
+  } catch (error) {
+    console.error("Health check error:", error);
+    res.status(503).json({ status: "unhealthy", database: "disconnected" });
+  }
 });
 
 app.get("/", (_req: Request, res: Response) => {
-    res.send("Sikka Exchange API is running");
+  res.send("Sikka Exchange API is running");
 });
 
 

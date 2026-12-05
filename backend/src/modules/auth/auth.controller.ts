@@ -173,9 +173,7 @@ export class AuthController {
     }
   }
 
-  /**
-   * Handles GET /api/auth/me
-   */
+  // Handles GET /api/auth/me
   async me(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.auth) {

@@ -11,4 +11,6 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch(() => {
+  process.exit(1);
+});

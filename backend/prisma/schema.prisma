@@ -14,6 +14,36 @@ enum UserStatus {
   CLOSED
 }
 
+enum AssetType {
+  FIAT
+  CRYPTO
+}
+
+enum LedgerEntryType {
+  DEPOSIT
+  WITHDRAWAL_LOCK
+  WITHDRAWAL_COMPLETE
+  WITHDRAWAL_RELEASE
+  ORDER_LOCK
+  ORDER_UNLOCK
+  TRADE_DEBIT
+  TRADE_CREDIT
+  FEE
+  ADJUSTMENT
+}
+
+enum DepositStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum WithdrawalStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
 model User {
   id              String     @id @default(uuid())
   email           String     @unique
@@ -25,7 +55,10 @@ model User {
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
-  sessions Session[]
+  sessions    Session[]
+  wallets     Wallet[]
+  deposits    Deposit[]
+  withdrawals Withdrawal[]
 
   @@index([status])
   @@map("users")
@@ -52,4 +85,112 @@ model Session {
   @@index([familyId])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+model Asset {
+  id            String    @id @default(uuid())
+  symbol        String    @unique
+  name          String
+  type          AssetType
+  precision     Int
+  minDeposit    Decimal   @default(0) @map("min_deposit") @db.Decimal(36, 18)
+  minWithdrawal Decimal   @default(0) @map("min_withdrawal") @db.Decimal(36, 18)
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  wallets  Wallet[]
+
+  @@index([isActive])
+  @@map("assets")
+}
+
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  assetId   String   @map("asset_id")
+  available Decimal  @default(0) @db.Decimal(36, 18)
+  locked    Decimal  @default(0) @db.Decimal(36, 18)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset         Asset         @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  ledgerEntries LedgerEntry[]
+  deposits      Deposit[]
+  withdrawals   Withdrawal[]
+
+  @@unique([userId, assetId])
+  @@index([userId])
+  @@index([assetId])
+  @@map("wallets")
+}
+
+model LedgerEntry {
+  id             String          @id @default(uuid())
+  transactionId  String          @map("transaction_id")
+  walletId       String          @map("wallet_id")
+  entryType      LedgerEntryType @map("entry_type")
+  availableDelta Decimal         @default(0) @map("available_delta") @db.Decimal(36, 18)
+  lockedDelta    Decimal         @default(0) @map("locked_delta") @db.Decimal(36, 18)
+  availableAfter Decimal         @map("available_after") @db.Decimal(36, 18)
+  lockedAfter    Decimal         @map("locked_after") @db.Decimal(36, 18)
+  referenceType  String          @map("reference_type")
+  referenceId    String          @map("reference_id")
+  idempotencyKey String          @unique @map("idempotency_key")
+  description    String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt])
+  @@index([transactionId])
+  @@index([referenceType, referenceId])
+  @@map("ledger_entries")
+}
+
+model Deposit {
+  id             String        @id @default(uuid())
+  userId         String        @map("user_id")
+  walletId       String        @map("wallet_id")
+  amount         Decimal       @db.Decimal(36, 18)
+  status         DepositStatus @default(PENDING)
+  idempotencyKey String        @map("idempotency_key")
+  failureReason  String?       @map("failure_reason")
+  completedAt    DateTime?     @map("completed_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([walletId])
+  @@index([status])
+  @@map("deposits")
+}
+
+model Withdrawal {
+  id                 String           @id @default(uuid())
+  userId             String           @map("user_id")
+  walletId           String           @map("wallet_id")
+  amount             Decimal          @db.Decimal(36, 18)
+  destinationAddress String           @map("destination_address")
+  status             WithdrawalStatus @default(PENDING)
+  idempotencyKey     String           @map("idempotency_key")
+  failureReason      String?          @map("failure_reason")
+  completedAt        DateTime?        @map("completed_at")
+  failedAt           DateTime?        @map("failed_at")
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([walletId])
+  @@index([status])
+  @@map("withdrawals")
 }

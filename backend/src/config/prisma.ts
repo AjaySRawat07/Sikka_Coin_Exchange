@@ -24,6 +24,7 @@ export async function connectDB(): Promise<void> {
         console.log("✅ Database connection established successfully via Prisma.");
     } catch (error) {
         console.error("❌ Database connection failed:", error);
+        throw error;
     }
 }
 
