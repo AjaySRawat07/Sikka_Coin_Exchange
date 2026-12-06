@@ -1,5 +1,17 @@
-import { AssetType } from "@prisma/client";
+import { AssetType, MarketStatus, UserStatus } from "@prisma/client";
 import prisma from "../src/config/prisma.js";
+import { depositService } from "../src/modules/deposit/deposit.service.js";
+
+const SYSTEM_FEE_EMAIL = "fees@sikka.internal";
+const MM_BOT_EMAIL = "mm-bot@sikka.internal";
+const DISABLED_PASSWORD_HASH =
+  "$argon2id$v=19$m=19456,t=2,p=1$kOWqRCgAgB0u44xSDeSuuQ$9s5WDmNfs2zV9VJvJG3obm53nAM/S+k3irOi0+sCG6s";
+
+const MM_INITIAL_DEPOSITS = [
+  { assetSymbol: "USDT", amount: "500000", idempotencyKey: "seed-mm-bot-usdt-v1" },
+  { assetSymbol: "BTC", amount: "10", idempotencyKey: "seed-mm-bot-btc-v1" },
+  { assetSymbol: "ETH", amount: "100", idempotencyKey: "seed-mm-bot-eth-v1" },
+];
 
 const INITIAL_ASSETS = [
   {
@@ -9,6 +21,15 @@ const INITIAL_ASSETS = [
     precision: 2,
     minDeposit: "100",
     minWithdrawal: "100",
+    isActive: true,
+  },
+  {
+    symbol: "USDT",
+    name: "Tether USD",
+    type: AssetType.CRYPTO,
+    precision: 6,
+    minDeposit: "10",
+    minWithdrawal: "10",
     isActive: true,
   },
   {
@@ -31,9 +52,40 @@ const INITIAL_ASSETS = [
   },
 ];
 
+const INITIAL_MARKETS = [
+  {
+    symbol: "BTC_USDT",
+    baseSymbol: "BTC",
+    quoteSymbol: "USDT",
+    status: MarketStatus.TRADING,
+    tickSize: "0.01",
+    stepSize: "0.00001",
+    minQty: "0.0001",
+    minNotional: "10",
+    makerFeeRate: "0.001",
+    takerFeeRate: "0.001",
+    externalSymbol: "BTCUSDT",
+  },
+  {
+    symbol: "ETH_USDT",
+    baseSymbol: "ETH",
+    quoteSymbol: "USDT",
+    status: MarketStatus.TRADING,
+    tickSize: "0.01",
+    stepSize: "0.0001",
+    minQty: "0.001",
+    minNotional: "10",
+    makerFeeRate: "0.001",
+    takerFeeRate: "0.001",
+    externalSymbol: "ETHUSDT",
+  },
+];
+
 async function main() {
+  const assetIdsBySymbol = new Map<string, string>();
+
   for (const asset of INITIAL_ASSETS) {
-    await prisma.asset.upsert({
+    const upserted = await prisma.asset.upsert({
       where: { symbol: asset.symbol },
       update: {
         name: asset.name,
@@ -44,10 +96,92 @@ async function main() {
         isActive: asset.isActive,
       },
       create: asset,
+      select: { id: true, symbol: true },
+    });
+    assetIdsBySymbol.set(upserted.symbol, upserted.id);
+  }
+
+  for (const market of INITIAL_MARKETS) {
+    const baseAssetId = assetIdsBySymbol.get(market.baseSymbol);
+    const quoteAssetId = assetIdsBySymbol.get(market.quoteSymbol);
+    if (!baseAssetId || !quoteAssetId) {
+      throw new Error(`Missing assets for market ${market.symbol}`);
+    }
+
+    const marketFields = {
+      baseAssetId,
+      quoteAssetId,
+      status: market.status,
+      tickSize: market.tickSize,
+      stepSize: market.stepSize,
+      minQty: market.minQty,
+      minNotional: market.minNotional,
+      makerFeeRate: market.makerFeeRate,
+      takerFeeRate: market.takerFeeRate,
+      externalSymbol: market.externalSymbol,
+    };
+
+    await prisma.market.upsert({
+      where: { symbol: market.symbol },
+      update: marketFields,
+      create: {
+        symbol: market.symbol,
+        ...marketFields,
+      },
     });
   }
 
-  console.log(`Seeded ${INITIAL_ASSETS.length} assets (INR, BTC, ETH).`);
+  const feeUser = await prisma.user.upsert({
+    where: { email: SYSTEM_FEE_EMAIL },
+    update: { status: UserStatus.CLOSED },
+    create: {
+      email: SYSTEM_FEE_EMAIL,
+      passwordHash: DISABLED_PASSWORD_HASH,
+      username: "sikka_fees",
+      status: UserStatus.CLOSED,
+    },
+    select: { id: true },
+  });
+
+  for (const assetId of assetIdsBySymbol.values()) {
+    await prisma.wallet.upsert({
+      where: {
+        userId_assetId: {
+          userId: feeUser.id,
+          assetId,
+        },
+      },
+      update: {},
+      create: {
+        userId: feeUser.id,
+        assetId,
+      },
+    });
+  }
+
+  // System liquidity bot account—funded strictly through Deposit + LedgerEntry for zero reconciliation drift
+  const mmBotUser = await prisma.user.upsert({
+    where: { email: MM_BOT_EMAIL },
+    update: { status: UserStatus.ACTIVE },
+    create: {
+      email: MM_BOT_EMAIL,
+      passwordHash: DISABLED_PASSWORD_HASH,
+      username: "sikka_mm_bot",
+      status: UserStatus.ACTIVE,
+    },
+    select: { id: true },
+  });
+
+  for (const funding of MM_INITIAL_DEPOSITS) {
+    await depositService.createDeposit({
+      userId: mmBotUser.id,
+      ...funding,
+    });
+  }
+
+  console.log(
+    `Seeded ${INITIAL_ASSETS.length} assets, ${INITIAL_MARKETS.length} markets, ${SYSTEM_FEE_EMAIL}, and funded ${MM_BOT_EMAIL}.`,
+  );
 }
 
 main()

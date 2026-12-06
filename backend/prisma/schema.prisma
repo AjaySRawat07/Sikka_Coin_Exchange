@@ -44,6 +44,29 @@ enum WithdrawalStatus {
   FAILED
 }
 
+enum MarketStatus {
+  TRADING
+  CANCEL_ONLY
+  HALTED
+}
+
+enum OrderSide {
+  BUY
+  SELL
+}
+
+enum OrderType {
+  LIMIT
+}
+
+enum OrderStatus {
+  OPEN
+  PARTIALLY_FILLED
+  FILLED
+  CANCELLED
+  REJECTED
+}
+
 model User {
   id              String     @id @default(uuid())
   email           String     @unique
@@ -59,6 +82,9 @@ model User {
   wallets     Wallet[]
   deposits    Deposit[]
   withdrawals Withdrawal[]
+  orders      Order[]
+  buyTrades   Trade[]      @relation("TradeBuyer")
+  sellTrades  Trade[]      @relation("TradeSeller")
 
   @@index([status])
   @@map("users")
@@ -99,7 +125,10 @@ model Asset {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  wallets  Wallet[]
+  wallets      Wallet[]
+  baseMarkets  Market[] @relation("MarketBaseAsset")
+  quoteMarkets Market[] @relation("MarketQuoteAsset")
+  lockedOrders Order[]  @relation("OrderLockedAsset")
 
   @@index([isActive])
   @@map("assets")
@@ -193,4 +222,94 @@ model Withdrawal {
   @@index([walletId])
   @@index([status])
   @@map("withdrawals")
+}
+
+model Market {
+  id             String       @id @default(uuid())
+  symbol         String       @unique
+  baseAssetId    String       @map("base_asset_id")
+  quoteAssetId   String       @map("quote_asset_id")
+  status         MarketStatus @default(TRADING)
+  tickSize       Decimal      @map("tick_size") @db.Decimal(36, 18)
+  stepSize       Decimal      @map("step_size") @db.Decimal(36, 18)
+  minQty         Decimal      @map("min_qty") @db.Decimal(36, 18)
+  minNotional    Decimal      @map("min_notional") @db.Decimal(36, 18)
+  makerFeeRate   Decimal      @map("maker_fee_rate") @db.Decimal(36, 18)
+  takerFeeRate   Decimal      @map("taker_fee_rate") @db.Decimal(36, 18)
+  externalSymbol String?      @map("external_symbol")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  baseAsset  Asset   @relation("MarketBaseAsset", fields: [baseAssetId], references: [id], onDelete: Restrict)
+  quoteAsset Asset   @relation("MarketQuoteAsset", fields: [quoteAssetId], references: [id], onDelete: Restrict)
+  orders     Order[]
+  trades     Trade[]
+
+  @@unique([baseAssetId, quoteAssetId])
+  @@index([status])
+  @@map("markets")
+}
+
+model Order {
+  id                    String      @id @default(uuid())
+  userId                String      @map("user_id")
+  marketId              String      @map("market_id")
+  side                  OrderSide
+  type                  OrderType   @default(LIMIT)
+  status                OrderStatus @default(OPEN)
+  price                 Decimal     @db.Decimal(36, 18)
+  quantity              Decimal     @db.Decimal(36, 18)
+  filledQuantity        Decimal     @default(0) @map("filled_quantity") @db.Decimal(36, 18)
+  lockedAssetId         String      @map("locked_asset_id")
+  lockedAmount          Decimal     @map("locked_amount") @db.Decimal(36, 18)
+  remainingLockedAmount Decimal     @map("remaining_locked_amount") @db.Decimal(36, 18)
+  idempotencyKey        String      @map("idempotency_key")
+  sequence              BigInt      @default(autoincrement())
+  cancelledAt           DateTime?   @map("cancelled_at")
+  createdAt             DateTime    @default(now()) @map("created_at")
+  updatedAt             DateTime    @updatedAt @map("updated_at")
+
+  user        User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  market      Market  @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  lockedAsset Asset   @relation("OrderLockedAsset", fields: [lockedAssetId], references: [id], onDelete: Restrict)
+  buyTrades   Trade[] @relation("TradeBuyOrder")
+  sellTrades  Trade[] @relation("TradeSellOrder")
+  makerTrades Trade[] @relation("TradeMakerOrder")
+  takerTrades Trade[] @relation("TradeTakerOrder")
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([marketId, status, side, price, sequence])
+  @@map("orders")
+}
+
+model Trade {
+  id           String   @id @default(uuid())
+  marketId     String   @map("market_id")
+  buyOrderId   String   @map("buy_order_id")
+  sellOrderId  String   @map("sell_order_id")
+  buyerId      String   @map("buyer_id")
+  sellerId     String   @map("seller_id")
+  makerOrderId String   @map("maker_order_id")
+  takerOrderId String   @map("taker_order_id")
+  price        Decimal  @db.Decimal(36, 18)
+  quantity     Decimal  @db.Decimal(36, 18)
+  quoteAmount  Decimal  @map("quote_amount") @db.Decimal(36, 18)
+  buyerFee     Decimal  @map("buyer_fee") @db.Decimal(36, 18)
+  sellerFee    Decimal  @map("seller_fee") @db.Decimal(36, 18)
+  sequence     BigInt   @unique @default(autoincrement())
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  market     Market @relation(fields: [marketId], references: [id], onDelete: Restrict)
+  buyOrder   Order  @relation("TradeBuyOrder", fields: [buyOrderId], references: [id], onDelete: Restrict)
+  sellOrder  Order  @relation("TradeSellOrder", fields: [sellOrderId], references: [id], onDelete: Restrict)
+  makerOrder Order  @relation("TradeMakerOrder", fields: [makerOrderId], references: [id], onDelete: Restrict)
+  takerOrder Order  @relation("TradeTakerOrder", fields: [takerOrderId], references: [id], onDelete: Restrict)
+  buyer      User   @relation("TradeBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
+  seller     User   @relation("TradeSeller", fields: [sellerId], references: [id], onDelete: Restrict)
+
+  @@index([marketId, sequence])
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@map("trades")
 }

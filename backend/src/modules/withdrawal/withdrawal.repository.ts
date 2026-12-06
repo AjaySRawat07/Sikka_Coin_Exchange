@@ -109,7 +109,7 @@ export class WithdrawalRepository {
 
   async requestWithdrawal(
     params: RequestWithdrawalParams,
-  ): Promise<{ withdrawal: WithdrawalRecord; wallet: WalletRecord }> {
+  ): Promise<{ withdrawal: WithdrawalRecord; wallet: WalletRecord; alreadyExisted: boolean }> {
     const { userId, assetId, assetSymbol, amount, destinationAddress, idempotencyKey } = params;
 
     return prisma.$transaction(async (tx) => {
@@ -122,6 +122,32 @@ export class WithdrawalRepository {
         WHERE "user_id" = ${userId} AND "asset_id" = ${assetId}
         FOR UPDATE
       `;
+
+      // Re-check idempotency after acquiring the row lock so concurrent retries see the winner's commit
+      const existingInTx = await tx.withdrawal.findUnique({
+        where: {
+          userId_idempotencyKey: {
+            userId,
+            idempotencyKey,
+          },
+        },
+        select: withdrawalSelect,
+      });
+
+      if (existingInTx) {
+        const currentWallet = await tx.wallet.findUnique({
+          where: { id: existingInTx.walletId },
+          select: walletSelect,
+        });
+        if (!currentWallet) {
+          throw new Error(`Wallet ${existingInTx.walletId} missing for withdrawal ${existingInTx.id}`);
+        }
+        return {
+          withdrawal: existingInTx,
+          wallet: currentWallet,
+          alreadyExisted: true,
+        };
+      }
 
       const walletRow = lockedRows[0];
       if (!walletRow) {
@@ -178,6 +204,7 @@ export class WithdrawalRepository {
       return {
         withdrawal,
         wallet: updatedWallet,
+        alreadyExisted: false,
       };
     });
   }

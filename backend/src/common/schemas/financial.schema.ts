@@ -8,6 +8,14 @@ export const assetSymbolSchema = z
   .max(16, "Asset symbol cannot exceed 16 characters")
   .regex(/^[A-Z0-9]+$/, "Asset symbol must be alphanumeric");
 
+export const marketSymbolSchema = z
+  .string({ message: "Market symbol is required" })
+  .trim()
+  .toUpperCase()
+  .min(3, "Market symbol is invalid")
+  .max(32, "Market symbol cannot exceed 32 characters")
+  .regex(/^[A-Z0-9]+_[A-Z0-9]+$/, "Market symbol must be formatted like BTC_USDT");
+
 export function positiveAmountSchema(fieldLabel: string = "Amount") {
   return z
     .string({ message: `${fieldLabel} is required` })

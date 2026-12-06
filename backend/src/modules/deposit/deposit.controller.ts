@@ -1,5 +1,4 @@
 import type { Request, Response, NextFunction } from "express";
-import type { ZodError } from "zod";
 import { depositService } from "./deposit.service.js";
 import {
   createDepositBodySchema,
@@ -8,19 +7,8 @@ import {
 } from "./deposit.schema.js";
 import type { DepositRecord, SerializedDeposit } from "./deposit.types.js";
 import { serializeWallet } from "../wallet/wallet.controller.js";
+import { formatZodErrors } from "../../common/utils/validation.js";
 import { UnauthorizedError } from "../../utils/errors.js";
-
-function formatValidationErrors(error: ZodError): Record<string, string[]> {
-  const validationErrors: Record<string, string[]> = {};
-  for (const issue of error.issues) {
-    const field = issue.path.join(".") || "body";
-    if (!validationErrors[field]) {
-      validationErrors[field] = [];
-    }
-    validationErrors[field].push(issue.message);
-  }
-  return validationErrors;
-}
 
 function serializeDeposit(deposit: DepositRecord): SerializedDeposit {
   const { asset } = deposit.wallet;
@@ -61,7 +49,7 @@ export class DepositController {
         res.status(400).json({
           success: false,
           message: "Validation failed",
-          errors: formatValidationErrors(bodyResult.error),
+          errors: formatZodErrors(bodyResult.error),
         });
         return;
       }
