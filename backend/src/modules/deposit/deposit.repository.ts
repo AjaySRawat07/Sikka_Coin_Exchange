@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
-import { DepositStatus, LedgerEntryType, Prisma } from "@prisma/client";
+import { DepositStatus, LedgerEntryType, Prisma, WalletScope } from "@prisma/client";
 import prisma from "../../config/prisma.js";
+import { walletSelect } from "../wallet/wallet.select.js";
 import type { WalletRecord } from "../wallet/wallet.types.js";
 import type { DepositAssetConfig, DepositRecord } from "./deposit.types.js";
 
@@ -30,26 +31,6 @@ const depositSelect = {
   },
 } satisfies Prisma.DepositSelect;
 
-const walletSelect = {
-  id: true,
-  userId: true,
-  assetId: true,
-  available: true,
-  locked: true,
-  createdAt: true,
-  updatedAt: true,
-  asset: {
-    select: {
-      id: true,
-      symbol: true,
-      name: true,
-      type: true,
-      precision: true,
-      isActive: true,
-    },
-  },
-} satisfies Prisma.WalletSelect;
-
 export interface ExecuteCompletedDepositParams {
   userId: string;
   assetId: string;
@@ -70,6 +51,8 @@ export class DepositRepository {
         precision: true,
         minDeposit: true,
         isActive: true,
+        isVirtual: true,
+        canDeposit: true,
       },
     });
   }
@@ -89,12 +72,17 @@ export class DepositRepository {
     });
   }
 
-  async findWalletByUserAndAsset(userId: string, assetId: string): Promise<WalletRecord | null> {
+  async findWalletByUserAndAsset(
+    userId: string,
+    assetId: string,
+    scope: WalletScope = WalletScope.STANDARD,
+  ): Promise<WalletRecord | null> {
     return prisma.wallet.findUnique({
       where: {
-        userId_assetId: {
+        userId_assetId_scope: {
           userId,
           assetId,
+          scope,
         },
       },
       select: walletSelect,
@@ -123,11 +111,11 @@ export class DepositRepository {
     const now = new Date();
 
     return prisma.$transaction(async (tx) => {
-      // Ensure the user's wallet row exists without failing on concurrent first-time deposits
+      // Ensure the user's STANDARD wallet row exists without failing on concurrent first-time deposits
       await tx.$executeRaw`
-        INSERT INTO "wallets" ("id", "user_id", "asset_id", "available", "locked", "created_at", "updated_at")
-        VALUES (${crypto.randomUUID()}, ${userId}, ${assetId}, 0, 0, ${now}, ${now})
-        ON CONFLICT ("user_id", "asset_id") DO NOTHING
+        INSERT INTO "wallets" ("id", "user_id", "asset_id", "scope", "available", "locked", "created_at", "updated_at")
+        VALUES (${crypto.randomUUID()}, ${userId}, ${assetId}, 'STANDARD'::"WalletScope", 0, 0, ${now}, ${now})
+        ON CONFLICT ("user_id", "asset_id", "scope") DO NOTHING
       `;
 
       // Lock only this user's asset wallet row so concurrent balance updates serialize safely
@@ -136,7 +124,9 @@ export class DepositRepository {
       >`
         SELECT "id", "available", "locked"
         FROM "wallets"
-        WHERE "user_id" = ${userId} AND "asset_id" = ${assetId}
+        WHERE "user_id" = ${userId}
+          AND "asset_id" = ${assetId}
+          AND "scope" = 'STANDARD'::"WalletScope"
         FOR UPDATE
       `;
 

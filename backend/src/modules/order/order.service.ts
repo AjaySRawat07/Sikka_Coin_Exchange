@@ -1,4 +1,4 @@
-import { OrderSide, Prisma } from "@prisma/client";
+import { OrderSide, Prisma, WalletScope } from "@prisma/client";
 import { Decimal } from "decimal.js";
 import { orderRepository } from "./order.repository.js";
 import { computeRequiredLock } from "./order-lock.utils.js";
@@ -54,7 +54,11 @@ export class OrderService {
   ): Promise<CreateOrderResult> {
     this.assertReplayMatches(existing, market, side, price, quantity);
 
-    const wallet = await orderRepository.findWalletByUserAndAsset(userId, existing.lockedAssetId);
+    const wallet = await orderRepository.findWalletByUserAndAsset(
+      userId,
+      existing.lockedAssetId,
+      market.scope ?? WalletScope.STANDARD,
+    );
     if (!wallet) {
       throw new Error(`Wallet missing for existing order ${existing.id}`);
     }
@@ -69,8 +73,15 @@ export class OrderService {
   async placeLimitOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
     const marketSymbol = input.marketSymbol.trim().toUpperCase();
     const idempotencyKey = input.idempotencyKey.trim();
-    const price = new Prisma.Decimal(input.price);
-    const quantity = new Prisma.Decimal(input.quantity);
+
+    let price: Prisma.Decimal;
+    let quantity: Prisma.Decimal;
+    try {
+      price = new Prisma.Decimal(input.price);
+      quantity = new Prisma.Decimal(input.quantity);
+    } catch {
+      throw new BadRequestError("Order price and quantity must be valid decimal strings");
+    }
 
     if (!price.isFinite() || price.lte(0) || !quantity.isFinite() || quantity.lte(0)) {
       throw new BadRequestError("Order price and quantity must be greater than zero");
@@ -107,6 +118,7 @@ export class OrderService {
           userId: input.userId,
           marketId: market.id,
           marketSymbol: market.symbol,
+          walletScope: market.scope ?? WalletScope.STANDARD,
           side: input.side,
           price,
           quantity,

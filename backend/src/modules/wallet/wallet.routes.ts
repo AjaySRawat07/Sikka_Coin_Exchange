@@ -11,6 +11,10 @@ router.get("/", (req, res, next) => {
   walletController.getWallets(req, res, next);
 });
 
+router.get("/demo-grant", (req, res, next) => {
+  walletController.getDemoGrant(req, res, next);
+});
+
 router.get("/:assetSymbol", (req, res, next) => {
   walletController.getWalletByAsset(req, res, next);
 });

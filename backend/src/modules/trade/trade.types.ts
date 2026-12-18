@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, WalletScope } from "@prisma/client";
 import type { MatchFill } from "../matching/matching.types.js";
 import type { OrderMarketConfig, OrderRecord } from "../order/order.types.js";
 import type { WalletRecord } from "../wallet/wallet.types.js";
@@ -21,6 +21,7 @@ export interface TradeRecord {
   createdAt: Date;
   market: {
     symbol: string;
+    scope?: WalletScope;
   };
 }
 

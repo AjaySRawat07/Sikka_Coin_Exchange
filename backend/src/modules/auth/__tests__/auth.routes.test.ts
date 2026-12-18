@@ -8,6 +8,8 @@ const mockAuthService = vi.hoisted(() => ({
   refresh: vi.fn(),
   logout: vi.fn(),
   getMe: vi.fn(),
+  verifyEmail: vi.fn(),
+  resendVerification: vi.fn(),
 }));
 
 const mockPrisma = vi.hoisted(() => ({
@@ -27,6 +29,8 @@ vi.mock("../../../middlewares/authRateLimiter.js", () => ({
   registerRateLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
   loginRateLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
   refreshRateLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
+  verifyEmailRateLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
+  resendVerificationRateLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
   authRateLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
   default: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
@@ -387,6 +391,40 @@ describe("Auth Routes (/api/auth)", () => {
         data: { user: userProfile },
       });
       expect(mockAuthService.getMe).toHaveBeenCalledWith("user-2");
+    });
+  });
+
+  describe("POST /api/auth/verify-email & /resend-verification", () => {
+    it("verifies valid token and returns activated user", async () => {
+      const userProfile = {
+        id: "user-1",
+        email: "alice@example.com",
+        username: "alice",
+        status: "ACTIVE",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      };
+      mockAuthService.verifyEmail.mockResolvedValue(userProfile);
+
+      const res = await request(app)
+        .post("/api/auth/verify-email")
+        .send({ token: "valid_token_1234567890" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.user).toEqual(userProfile);
+      expect(mockAuthService.verifyEmail).toHaveBeenCalledWith("valid_token_1234567890");
+    });
+
+    it("returns generic 200 on resend-verification without leaking account existence", async () => {
+      mockAuthService.resendVerification.mockResolvedValue({ queued: false });
+
+      const res = await request(app)
+        .post("/api/auth/resend-verification")
+        .send({ email: "Unknown@Example.com" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(mockAuthService.resendVerification).toHaveBeenCalledWith("unknown@example.com");
     });
   });
 });

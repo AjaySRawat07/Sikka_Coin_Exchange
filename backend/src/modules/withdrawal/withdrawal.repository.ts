@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { LedgerEntryType, Prisma, WithdrawalStatus } from "@prisma/client";
+import { LedgerEntryType, Prisma, WalletScope, WithdrawalStatus } from "@prisma/client";
 import prisma from "../../config/prisma.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../utils/errors.js";
 import { walletSelect } from "../wallet/wallet.select.js";
@@ -61,6 +61,8 @@ export class WithdrawalRepository {
         precision: true,
         minWithdrawal: true,
         isActive: true,
+        isVirtual: true,
+        canWithdraw: true,
       },
     });
   }
@@ -80,12 +82,17 @@ export class WithdrawalRepository {
     });
   }
 
-  async findWalletByUserAndAsset(userId: string, assetId: string): Promise<WalletRecord | null> {
+  async findWalletByUserAndAsset(
+    userId: string,
+    assetId: string,
+    scope: WalletScope = WalletScope.STANDARD,
+  ): Promise<WalletRecord | null> {
     return prisma.wallet.findUnique({
       where: {
-        userId_assetId: {
+        userId_assetId_scope: {
           userId,
           assetId,
+          scope,
         },
       },
       select: walletSelect,
@@ -113,13 +120,15 @@ export class WithdrawalRepository {
     const { userId, assetId, assetSymbol, amount, destinationAddress, idempotencyKey } = params;
 
     return prisma.$transaction(async (tx) => {
-      // Lock the user's asset wallet before reading available balance so concurrent requests cannot overspend
+      // Lock the user's STANDARD asset wallet before reading available balance so concurrent requests cannot overspend
       const lockedRows = await tx.$queryRaw<
         Array<{ id: string; available: Prisma.Decimal; locked: Prisma.Decimal }>
       >`
         SELECT "id", "available", "locked"
         FROM "wallets"
-        WHERE "user_id" = ${userId} AND "asset_id" = ${assetId}
+        WHERE "user_id" = ${userId}
+          AND "asset_id" = ${assetId}
+          AND "scope" = 'STANDARD'::"WalletScope"
         FOR UPDATE
       `;
 

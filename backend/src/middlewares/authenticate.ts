@@ -82,3 +82,63 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     next(error);
   }
 }
+
+/**
+ * Resolves `req.auth` when a valid Bearer JWT + active DB session is present,
+ * and silently continues as unauthenticated guest when missing or expired.
+ */
+export async function optionalAuthenticate(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      next();
+      return;
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      next();
+      return;
+    }
+
+    const payload = await verifyAccessToken(token).catch(() => null);
+    if (!payload) {
+      next();
+      return;
+    }
+
+    const session = await prisma.session.findUnique({
+      where: { id: payload.sid },
+      select: {
+        id: true,
+        userId: true,
+        revokedAt: true,
+        expiresAt: true,
+        user: { select: { id: true, status: true } },
+      },
+    });
+
+    if (
+      session &&
+      session.userId === payload.sub &&
+      session.revokedAt === null &&
+      session.expiresAt > new Date() &&
+      session.user.status !== "CLOSED" &&
+      session.user.status !== "PENDING_VERIFICATION"
+    ) {
+      req.auth = {
+        userId: session.user.id,
+        sessionId: session.id,
+        status: session.user.status,
+      };
+    }
+
+    next();
+  } catch {
+    next();
+  }
+}

@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
-import { LedgerEntryType, OrderSide, OrderStatus, OrderType, Prisma } from "@prisma/client";
+import {
+  LedgerEntryType,
+  OrderSide,
+  OrderStatus,
+  OrderType,
+  Prisma,
+  WalletScope,
+} from "@prisma/client";
 import prisma from "../../config/prisma.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../utils/errors.js";
 import { walletSelect } from "../wallet/wallet.select.js";
@@ -27,6 +34,7 @@ const orderSelect = {
   market: {
     select: {
       symbol: true,
+      scope: true,
     },
   },
   lockedAsset: {
@@ -43,6 +51,7 @@ export interface PlaceLimitOrderParams {
   userId: string;
   marketId: string;
   marketSymbol: string;
+  walletScope?: WalletScope;
   side: OrderSide;
   price: Prisma.Decimal;
   quantity: Prisma.Decimal;
@@ -59,6 +68,7 @@ export class OrderRepository {
       select: {
         id: true,
         symbol: true,
+        scope: true,
         baseAssetId: true,
         quoteAssetId: true,
         status: true,
@@ -93,12 +103,17 @@ export class OrderRepository {
     });
   }
 
-  async findWalletByUserAndAsset(userId: string, assetId: string): Promise<WalletRecord | null> {
+  async findWalletByUserAndAsset(
+    userId: string,
+    assetId: string,
+    scope: WalletScope = WalletScope.STANDARD,
+  ): Promise<WalletRecord | null> {
     return prisma.wallet.findUnique({
       where: {
-        userId_assetId: {
+        userId_assetId_scope: {
           userId,
           assetId,
+          scope,
         },
       },
       select: walletSelect,
@@ -176,6 +191,7 @@ export class OrderRepository {
       userId,
       marketId,
       marketSymbol,
+      walletScope = WalletScope.STANDARD,
       side,
       price,
       quantity,
@@ -191,7 +207,9 @@ export class OrderRepository {
       >`
         SELECT "id", "available", "locked"
         FROM "wallets"
-        WHERE "user_id" = ${userId} AND "asset_id" = ${lockedAssetId}
+        WHERE "user_id" = ${userId}
+          AND "asset_id" = ${lockedAssetId}
+          AND "scope" = ${walletScope}::"WalletScope"
         FOR UPDATE
       `;
 
@@ -209,9 +227,10 @@ export class OrderRepository {
       if (existingInTx) {
         const currentWallet = await tx.wallet.findUnique({
           where: {
-            userId_assetId: {
+            userId_assetId_scope: {
               userId,
               assetId: existingInTx.lockedAssetId,
+              scope: walletScope,
             },
           },
           select: walletSelect,
@@ -307,12 +326,14 @@ export class OrderRepository {
           status: OrderStatus;
           locked_asset_id: string;
           remaining_locked_amount: Prisma.Decimal;
+          market_scope: WalletScope;
         }>
       >`
-        SELECT "id", "user_id", "status", "locked_asset_id", "remaining_locked_amount"
-        FROM "orders"
-        WHERE "id" = ${orderId}
-        FOR UPDATE
+        SELECT o."id", o."user_id", o."status", o."locked_asset_id", o."remaining_locked_amount", m."scope" AS "market_scope"
+        FROM "orders" o
+        INNER JOIN "markets" m ON m."id" = o."market_id"
+        WHERE o."id" = ${orderId}
+        FOR UPDATE OF o
       `;
 
       const orderRow = orderRows[0];
@@ -332,7 +353,9 @@ export class OrderRepository {
       >`
         SELECT "id", "available", "locked"
         FROM "wallets"
-        WHERE "user_id" = ${userId} AND "asset_id" = ${orderRow.locked_asset_id}
+        WHERE "user_id" = ${userId}
+          AND "asset_id" = ${orderRow.locked_asset_id}
+          AND "scope" = ${orderRow.market_scope}::"WalletScope"
         FOR UPDATE
       `;
 

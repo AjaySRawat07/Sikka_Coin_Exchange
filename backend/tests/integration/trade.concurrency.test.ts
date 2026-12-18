@@ -6,6 +6,7 @@ import {
   OrderStatus,
   Prisma,
   UserStatus,
+  WalletScope,
 } from "@prisma/client";
 import prisma from "../../src/config/prisma.js";
 import { resetTestDatabase } from "./helpers/db-reset.js";
@@ -130,10 +131,14 @@ describe("Matching & Trade Settlement (Real PostgreSQL sikka_test)", () => {
 
     // Buyer: +0.1 BTC, 3994 USDT available, 0 USDT locked (excess 200.20 refunded)
     const buyerBtc = await prisma.wallet.findUniqueOrThrow({
-      where: { userId_assetId: { userId: buyer.id, assetId: btcAssetId } },
+      where: {
+        userId_assetId_scope: { userId: buyer.id, assetId: btcAssetId, scope: WalletScope.STANDARD },
+      },
     });
     const buyerUsdt = await prisma.wallet.findUniqueOrThrow({
-      where: { userId_assetId: { userId: buyer.id, assetId: usdtAssetId } },
+      where: {
+        userId_assetId_scope: { userId: buyer.id, assetId: usdtAssetId, scope: WalletScope.STANDARD },
+      },
     });
     expect(buyerBtc.available.equals(new Prisma.Decimal("0.1"))).toBe(true);
     expect(buyerUsdt.available.equals(new Prisma.Decimal("3994"))).toBe(true);
@@ -141,10 +146,14 @@ describe("Matching & Trade Settlement (Real PostgreSQL sikka_test)", () => {
 
     // Seller: 0.9 BTC available, 0 BTC locked, 5994 USDT available
     const sellerBtc = await prisma.wallet.findUniqueOrThrow({
-      where: { userId_assetId: { userId: seller.id, assetId: btcAssetId } },
+      where: {
+        userId_assetId_scope: { userId: seller.id, assetId: btcAssetId, scope: WalletScope.STANDARD },
+      },
     });
     const sellerUsdt = await prisma.wallet.findUniqueOrThrow({
-      where: { userId_assetId: { userId: seller.id, assetId: usdtAssetId } },
+      where: {
+        userId_assetId_scope: { userId: seller.id, assetId: usdtAssetId, scope: WalletScope.STANDARD },
+      },
     });
     expect(sellerBtc.available.equals(new Prisma.Decimal("0.9"))).toBe(true);
     expect(sellerBtc.locked.isZero()).toBe(true);
@@ -153,7 +162,13 @@ describe("Matching & Trade Settlement (Real PostgreSQL sikka_test)", () => {
     // Exchange Fee Wallet: +12 USDT
     const feeUser = await prisma.user.findUniqueOrThrow({ where: { email: "fees@sikka.internal" } });
     const feeUsdt = await prisma.wallet.findUniqueOrThrow({
-      where: { userId_assetId: { userId: feeUser.id, assetId: usdtAssetId } },
+      where: {
+        userId_assetId_scope: {
+          userId: feeUser.id,
+          assetId: usdtAssetId,
+          scope: WalletScope.STANDARD,
+        },
+      },
     });
     expect(feeUsdt.available.equals(new Prisma.Decimal("12"))).toBe(true);
 

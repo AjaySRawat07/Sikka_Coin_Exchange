@@ -1,4 +1,4 @@
-import type { AssetType, MarketStatus, Prisma } from "@prisma/client";
+import type { AssetType, MarketStatus, Prisma, WalletScope } from "@prisma/client";
 
 export type MarketFilterErrorCode =
   | "MARKET_NOT_TRADING"
@@ -12,6 +12,8 @@ export interface MarketAssetSummary {
   name: string;
   type: AssetType;
   precision: number;
+  isVirtual?: boolean;
+  logoSymbol?: string | null;
 }
 
 export interface MarketFilterRules {
@@ -25,6 +27,7 @@ export interface MarketFilterRules {
 
 export interface MarketRecord extends MarketFilterRules {
   id: string;
+  scope?: WalletScope;
   baseAssetId: string;
   quoteAssetId: string;
   makerFeeRate: Prisma.Decimal;
@@ -43,6 +46,7 @@ export type OrderValidationResult =
 export interface SerializedMarket {
   id: string;
   symbol: string;
+  scope?: WalletScope;
   status: MarketStatus;
   baseAsset: MarketAssetSummary;
   quoteAsset: MarketAssetSummary;
@@ -75,6 +79,13 @@ export interface SerializedMarketTicker {
   midPrice: string;
   spread: string;
   spreadBps: string;
+  lastPrice: string | null;
+  priceChange24h: string | null;
+  priceChangePercent24h: string | null;
+  high24h: string | null;
+  low24h: string | null;
+  volume24h: string | null;
+  quoteVolume24h: string | null;
   updatedAt: string;
   isStale: boolean;
   source: "BINANCE_ORACLE";

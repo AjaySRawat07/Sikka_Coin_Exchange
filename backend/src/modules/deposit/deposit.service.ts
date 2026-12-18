@@ -70,6 +70,12 @@ export class DepositService {
       throw new BadRequestError(`Asset '${asset.symbol}' is not active for deposits`);
     }
 
+    if (asset.isVirtual || asset.canDeposit === false) {
+      throw new BadRequestError(
+        `Asset '${asset.symbol}' is a virtual demo asset and cannot be manually deposited`,
+      );
+    }
+
     if (amountDecimal.decimalPlaces() > asset.precision) {
       throw new BadRequestError(
         `Amount exceeds maximum precision of ${asset.precision} decimal places for ${asset.symbol}`,

@@ -7,6 +7,7 @@ const mockPrisma = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
   },
   session: {
     findUnique: vi.fn(),
@@ -14,7 +15,22 @@ const mockPrisma = vi.hoisted(() => ({
     update: vi.fn(),
     updateMany: vi.fn(),
   },
+  emailVerificationToken: {
+    create: vi.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+  },
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(),
+}));
+
+const mockEmailService = vi.hoisted(() => ({
+  sendVerificationEmail: vi.fn(),
+}));
+
+const mockDemoGrantService = vi.hoisted(() => ({
+  grantWelcomeBonusInTx: vi.fn().mockResolvedValue({ granted: true, grantId: "grant-1" }),
 }));
 
 vi.mock("../../../config/prisma.js", () => ({
@@ -22,16 +38,36 @@ vi.mock("../../../config/prisma.js", () => ({
   prisma: mockPrisma,
 }));
 
+vi.mock("../../../common/services/email.service.js", () => ({
+  emailService: mockEmailService,
+}));
+
+vi.mock("../../wallet/demo-grant.service.js", () => ({
+  demoGrantService: mockDemoGrantService,
+}));
+
 import { authService } from "../auth.service.js";
 import { hashRefreshToken, verifyAccessToken } from "../../../common/utils/token.js";
-import { ConflictError, ForbiddenError, UnauthorizedError } from "../../../utils/errors.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  UnauthorizedError,
+} from "../../../utils/errors.js";
 
 describe("AuthService", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.stubEnv("JWT_ACCESS_SECRET", "test-secret-key-at-least-32-chars-long!!");
     vi.stubEnv("JWT_ISSUER", "sikka-exchange");
     vi.stubEnv("JWT_AUDIENCE", "sikka-api");
+    mockPrisma.emailVerificationToken.create.mockResolvedValue({ id: "evt-1" });
+    mockEmailService.sendVerificationEmail.mockResolvedValue({
+      delivered: false,
+      status: "SKIPPED",
+      logId: "log-1",
+    });
     mockPrisma.$transaction.mockImplementation((arg: unknown) => {
       if (Array.isArray(arg)) return Promise.all(arg);
       if (typeof arg === "function") return (arg as (tx: typeof mockPrisma) => unknown)(mockPrisma);
@@ -78,6 +114,14 @@ describe("AuthService", () => {
       expect(createArg.data.passwordHash).not.toBe("StrongPassword123!");
       expect(createArg.data.status).toBe("PENDING_VERIFICATION");
       expect(createArg.select.passwordHash).toBeUndefined();
+      expect(mockPrisma.emailVerificationToken.create).toHaveBeenCalledTimes(1);
+      expect(mockEmailService.sendVerificationEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: "user-1",
+          to: "alice@example.com",
+          token: expect.any(String),
+        }),
+      );
 
       expect(result).toEqual(createdUser);
     });
@@ -486,6 +530,62 @@ describe("AuthService", () => {
       mockPrisma.session.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(authService.logout("already-revoked-token")).resolves.toBeUndefined();
+    });
+  });
+
+  describe("verifyEmail & resendVerification", () => {
+    it("atomically consumes token and transitions PENDING_VERIFICATION -> ACTIVE", async () => {
+      mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "tok-1" }]);
+      mockPrisma.emailVerificationToken.findUnique.mockResolvedValueOnce({
+        id: "tok-1",
+        userId: "user-1",
+        consumedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      mockPrisma.emailVerificationToken.update.mockResolvedValue({});
+      mockPrisma.emailVerificationToken.updateMany.mockResolvedValue({ count: 0 });
+      mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
+      const activatedUser = {
+        id: "user-1",
+        email: "alice@example.com",
+        username: "alice",
+        status: "ACTIVE",
+        createdAt: new Date(),
+      };
+      mockPrisma.user.findUnique.mockResolvedValue(activatedUser);
+
+      const user = await authService.verifyEmail("raw-token-value-123456");
+
+      expect(user).toEqual(activatedUser);
+      expect(mockPrisma.user.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "user-1", status: "PENDING_VERIFICATION" },
+          data: expect.objectContaining({ status: "ACTIVE" }),
+        }),
+      );
+      expect(mockDemoGrantService.grantWelcomeBonusInTx).toHaveBeenCalledWith(
+        mockPrisma,
+        "user-1",
+        expect.any(Date),
+      );
+    });
+
+    it("rejects already-consumed or expired verification tokens", async () => {
+      mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "tok-used" }]);
+      mockPrisma.emailVerificationToken.findUnique.mockResolvedValueOnce({
+        id: "tok-used",
+        userId: "user-1",
+        consumedAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+      await expect(authService.verifyEmail("used-token-123456")).rejects.toThrow(BadRequestError);
+    });
+
+    it("resendVerification silently no-ops when user does not exist or is already active", async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      expect(await authService.resendVerification("nobody@example.com")).toEqual({ queued: false });
+      expect(mockEmailService.sendVerificationEmail).not.toHaveBeenCalled();
     });
   });
 });

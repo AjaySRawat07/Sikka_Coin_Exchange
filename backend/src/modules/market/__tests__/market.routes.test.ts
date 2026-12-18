@@ -6,6 +6,8 @@ const mockMarketService = vi.hoisted(() => ({
   getMarkets: vi.fn(),
   getMarketBySymbol: vi.fn(),
   getMarketTicker: vi.fn(),
+  getMarketKlines: vi.fn(),
+  getMarketDataHealth: vi.fn(),
 }));
 
 vi.mock("../market.service.js", () => ({
@@ -134,5 +136,46 @@ describe("Market Routes (/api/markets)", () => {
       );
       const coldRes = await request(app).get("/api/markets/BTC_USDT/ticker");
       expect(coldRes.status).toBe(503);
+    });
+
+    it("GET /api/markets/health and GET /api/markets/:symbol/klines return validated telemetry and candles", async () => {
+      mockMarketService.getMarketDataHealth.mockReturnValueOnce({
+        provider: "BINANCE_VISION",
+        wsConnected: true,
+        subscribedSymbols: ["BTCUSDT", "SOLUSDT"],
+        freshCount: 2,
+        staleCount: 0,
+        lastWsMessageAt: "2026-01-01T00:00:00.000Z",
+        lastRestSyncAt: "2026-01-01T00:00:00.000Z",
+        lastError: null,
+      });
+
+      const healthRes = await request(app).get("/api/markets/health");
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.body.data.provider).toBe("BINANCE_VISION");
+
+      mockMarketService.getMarketKlines.mockResolvedValueOnce({
+        marketSymbol: "SOL_VUSD",
+        externalSymbol: "SOLUSDT",
+        interval: "15m",
+        candles: [
+          {
+            time: 1700000000,
+            open: "180.00",
+            high: "185.00",
+            low: "179.50",
+            close: "184.20",
+            volume: "1200",
+          },
+        ],
+      });
+
+      const klinesRes = await request(app).get("/api/markets/sol_vusd/klines?interval=15m&limit=50");
+      expect(klinesRes.status).toBe(200);
+      expect(mockMarketService.getMarketKlines).toHaveBeenCalledWith("SOL_VUSD", "15m", 50);
+      expect(klinesRes.body.data.candles).toHaveLength(1);
+
+      const badInterval = await request(app).get("/api/markets/SOL_VUSD/klines?interval=2w");
+      expect(badInterval.status).toBe(400);
     });
   });

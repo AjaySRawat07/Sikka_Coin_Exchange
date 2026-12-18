@@ -1,12 +1,19 @@
 import argon2 from "argon2";
 import { Prisma } from "@prisma/client";
 import prisma from "../../config/prisma.js";
+import { emailService } from "../../common/services/email.service.js";
+import { demoGrantService } from "../wallet/demo-grant.service.js";
 import {
   generateAccessToken,
   generateRefreshToken,
   hashRefreshToken,
 } from "../../common/utils/token.js";
-import { ConflictError, UnauthorizedError, ForbiddenError } from "../../utils/errors.js";
+import {
+  BadRequestError,
+  ConflictError,
+  UnauthorizedError,
+  ForbiddenError,
+} from "../../utils/errors.js";
 import type {
   RegisterInput,
   LoginInput,
@@ -19,6 +26,7 @@ const DUMMY_ARGON2_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$kOWqRCgAgB0u44xSDeSuuQ$9s5WDmNfs2zV9VJvJG3obm53nAM/S+k3irOi0+sCG6s";
 
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export class AuthService {
   async register(input: RegisterInput): Promise<UserResponse> {
@@ -53,20 +61,45 @@ export class AuthService {
     });
 
     try {
-      const user = await prisma.user.create({
-        data: {
-          email,
-          passwordHash,
-          username: username || null,
-          status: "PENDING_VERIFICATION",
-        },
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          status: true,
-          createdAt: true,
-        },
+      const rawToken = generateRefreshToken();
+      const tokenHash = hashRefreshToken(rawToken);
+      const expiresAt = new Date(Date.now() + VERIFICATION_TOKEN_TTL_MS);
+
+      const user = await prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            email,
+            passwordHash,
+            username: username || null,
+            status: "PENDING_VERIFICATION",
+          },
+          select: {
+            id: true,
+            email: true,
+            username: true,
+            status: true,
+            createdAt: true,
+          },
+        });
+
+        await tx.emailVerificationToken.create({
+          data: {
+            userId: created.id,
+            tokenHash,
+            expiresAt,
+          },
+        });
+
+        return created;
+      });
+
+      await emailService.sendVerificationEmail({
+        userId: user.id,
+        to: user.email,
+        username: user.username,
+        token: rawToken,
+        expiresInHours: 24,
+        idempotencyKey: `verify-email:${user.id}:${tokenHash.slice(0, 16)}`,
       });
 
       return user;
@@ -320,6 +353,141 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  async verifyEmail(rawToken: string): Promise<UserResponse> {
+    const tokenHash = hashRefreshToken(rawToken.trim());
+    const now = new Date();
+
+    return prisma.$transaction(async (tx) => {
+      // Lock the single token row first so concurrent clicks serialize deterministically,
+      // then use typed Prisma Date comparisons to avoid TIMESTAMP vs TIMESTAMPTZ coercion bugs.
+      const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM "email_verification_tokens"
+        WHERE "token_hash" = ${tokenHash}
+        FOR UPDATE
+      `;
+
+      const lockedId = lockedRows[0]?.id;
+      const tokenRow = lockedId
+        ? await tx.emailVerificationToken.findUnique({
+            where: { id: lockedId },
+            select: {
+              id: true,
+              userId: true,
+              consumedAt: true,
+              expiresAt: true,
+            },
+          })
+        : null;
+
+      if (!tokenRow) {
+        throw new BadRequestError("Invalid verification token.");
+      }
+
+      if (tokenRow.consumedAt !== null) {
+        throw new BadRequestError("This verification link has already been used.");
+      }
+
+      if (tokenRow.expiresAt <= now) {
+        throw new BadRequestError("This verification link has expired. Request a new one.");
+      }
+
+      await tx.emailVerificationToken.update({
+        where: { id: tokenRow.id },
+        data: { consumedAt: now },
+      });
+
+      await tx.emailVerificationToken.updateMany({
+        where: {
+          userId: tokenRow.userId,
+          consumedAt: null,
+          id: { not: tokenRow.id },
+        },
+        data: { consumedAt: now },
+      });
+
+      await tx.user.updateMany({
+        where: {
+          id: tokenRow.userId,
+          status: "PENDING_VERIFICATION",
+        },
+        data: {
+          status: "ACTIVE",
+          emailVerifiedAt: now,
+        },
+      });
+
+      const user = await tx.user.findUnique({
+        where: { id: tokenRow.userId },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          status: true,
+          createdAt: true,
+        },
+      });
+
+      if (!user) {
+        throw new UnauthorizedError("User not found");
+      }
+
+      if (user.status === "ACTIVE") {
+        await demoGrantService.grantWelcomeBonusInTx(tx, user.id, now);
+      }
+
+      return user;
+    });
+  }
+
+  async resendVerification(email: string): Promise<{ queued: boolean }> {
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        status: true,
+      },
+    });
+
+    if (!user || user.status !== "PENDING_VERIFICATION") {
+      return { queued: false };
+    }
+
+    const rawToken = generateRefreshToken();
+    const tokenHash = hashRefreshToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + VERIFICATION_TOKEN_TTL_MS);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.emailVerificationToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+
+      await tx.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        },
+      });
+    });
+
+    await emailService.sendVerificationEmail({
+      userId: user.id,
+      to: user.email,
+      username: user.username,
+      token: rawToken,
+      expiresInHours: 24,
+      idempotencyKey: `verify-email:${user.id}:${tokenHash.slice(0, 16)}`,
+    });
+
+    return { queued: true };
   }
 }
 

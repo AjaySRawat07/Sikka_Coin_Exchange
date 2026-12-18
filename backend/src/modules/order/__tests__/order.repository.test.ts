@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AssetType, LedgerEntryType, OrderSide, OrderStatus, OrderType, Prisma } from "@prisma/client";
+import {
+  AssetType,
+  LedgerEntryType,
+  OrderSide,
+  OrderStatus,
+  OrderType,
+  Prisma,
+  WalletScope,
+} from "@prisma/client";
 
 const mockTx = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
@@ -140,6 +148,7 @@ describe("OrderRepository", () => {
           status: OrderStatus.PARTIALLY_FILLED,
           locked_asset_id: "asset-usdt",
           remaining_locked_amount: new Prisma.Decimal("250.25"),
+          market_scope: WalletScope.STANDARD,
         },
       ])
       .mockResolvedValueOnce([
@@ -210,6 +219,7 @@ describe("OrderRepository", () => {
         status: OrderStatus.OPEN,
         locked_asset_id: "asset-usdt",
         remaining_locked_amount: new Prisma.Decimal("500"),
+        market_scope: WalletScope.STANDARD,
       },
     ]);
     await expect(orderRepository.cancelOrder("ord-1", "alice-id")).rejects.toThrow(NotFoundError);
@@ -221,6 +231,7 @@ describe("OrderRepository", () => {
         status: OrderStatus.CANCELLED,
         locked_asset_id: "asset-usdt",
         remaining_locked_amount: new Prisma.Decimal("0"),
+        market_scope: WalletScope.STANDARD,
       },
     ]);
     await expect(orderRepository.cancelOrder("ord-1", "alice-id")).rejects.toThrow(ConflictError);

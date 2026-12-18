@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "../../middlewares/authenticate.js";
+import { financialWriteRateLimiter } from "../../middlewares/financialRateLimiter.js";
 import { requireTradingAccess } from "../../middlewares/requireTradingAccess.js";
 import { depositController } from "./deposit.controller.js";
 
@@ -7,7 +8,7 @@ const router = Router();
 
 router.use(authenticate);
 
-router.post("/", requireTradingAccess, (req, res, next) => {
+router.post("/", financialWriteRateLimiter, requireTradingAccess, (req, res, next) => {
   depositController.createDeposit(req, res, next);
 });
 

@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import type { TickerQuote, TickerSnapshot } from "./price-oracle.interface.js";
+import type { Ticker24hStats, TickerQuote, TickerSnapshot } from "./price-oracle.interface.js";
 
 export interface RawBookTickerInput {
   symbol: string;
@@ -10,10 +10,22 @@ export interface RawBookTickerInput {
   exchangeUpdateId: number;
 }
 
+export interface Raw24hStatsInput {
+  symbol: string;
+  lastPrice: string;
+  priceChange: string;
+  priceChangePercent: string;
+  highPrice: string;
+  lowPrice: string;
+  volume: string;
+  quoteVolume: string;
+}
+
 const DEFAULT_STALE_MS = 15_000;
 
 export class TickerStore {
   private readonly quotes = new Map<string, TickerQuote>();
+  private readonly stats24h = new Map<string, Ticker24hStats>();
   private readonly staleAfterMs: number;
 
   constructor(staleAfterMs: number = DEFAULT_STALE_MS) {
@@ -80,6 +92,48 @@ export class TickerStore {
     return true;
   }
 
+  upsert24hStats(raw: Raw24hStatsInput, nowMs: number = Date.now()): boolean {
+    const externalSymbol = raw.symbol.trim().toUpperCase();
+    if (!externalSymbol) {
+      return false;
+    }
+
+    try {
+      const lastPrice = new Prisma.Decimal(raw.lastPrice);
+      const priceChange24h = new Prisma.Decimal(raw.priceChange);
+      const priceChangePercent24h = new Prisma.Decimal(raw.priceChangePercent);
+      const high24h = new Prisma.Decimal(raw.highPrice);
+      const low24h = new Prisma.Decimal(raw.lowPrice);
+      const volume24h = new Prisma.Decimal(raw.volume);
+      const quoteVolume24h = new Prisma.Decimal(raw.quoteVolume);
+
+      if (
+        !lastPrice.isFinite() ||
+        lastPrice.lte(0) ||
+        !priceChangePercent24h.isFinite() ||
+        !high24h.isFinite() ||
+        !low24h.isFinite()
+      ) {
+        return false;
+      }
+
+      this.stats24h.set(externalSymbol, {
+        lastPrice,
+        priceChange24h,
+        priceChangePercent24h,
+        high24h,
+        low24h,
+        volume24h,
+        quoteVolume24h,
+        statsUpdatedAt: nowMs,
+      });
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   get(externalSymbol: string, nowMs: number = Date.now()): TickerSnapshot | null {
     const key = externalSymbol.trim().toUpperCase();
     const quote = this.quotes.get(key);
@@ -87,10 +141,36 @@ export class TickerStore {
       return null;
     }
 
+    const stats = this.stats24h.get(key);
+
     return {
       ...quote,
       isStale: nowMs - quote.receivedAt > this.staleAfterMs,
       source: "BINANCE_ORACLE",
+      ...(stats
+        ? {
+            lastPrice: stats.lastPrice,
+            priceChange24h: stats.priceChange24h,
+            priceChangePercent24h: stats.priceChangePercent24h,
+            high24h: stats.high24h,
+            low24h: stats.low24h,
+            volume24h: stats.volume24h,
+            quoteVolume24h: stats.quoteVolume24h,
+          }
+        : {}),
     };
+  }
+
+  getStatsCounts(nowMs: number = Date.now()): { freshCount: number; staleCount: number } {
+    let freshCount = 0;
+    let staleCount = 0;
+    for (const quote of this.quotes.values()) {
+      if (nowMs - quote.receivedAt > this.staleAfterMs) {
+        staleCount += 1;
+      } else {
+        freshCount += 1;
+      }
+    }
+    return { freshCount, staleCount };
   }
 }

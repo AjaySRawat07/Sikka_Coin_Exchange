@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { AssetType, Prisma } from "@prisma/client";
+import { AssetType, Prisma, WalletScope } from "@prisma/client";
 
 const mockRepo = vi.hoisted(() => ({
   findAssetBySymbol: vi.fn(),
@@ -92,7 +92,7 @@ describe("WalletService", () => {
       const wallet = await walletService.getOrCreateWalletBySymbol("user-1", " btc ");
 
       expect(mockRepo.findAssetBySymbol).toHaveBeenCalledWith("BTC");
-      expect(mockRepo.create).toHaveBeenCalledWith("user-1", "asset-btc");
+      expect(mockRepo.create).toHaveBeenCalledWith("user-1", "asset-btc", WalletScope.STANDARD);
       expect(wallet.available).toBeInstanceOf(Prisma.Decimal);
       expect(wallet.available.toString()).toBe("0");
       expect(wallet.locked.toString()).toBe("0");

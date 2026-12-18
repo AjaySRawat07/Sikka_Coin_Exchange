@@ -1,6 +1,10 @@
 import { marketRepository } from "./market.repository.js";
-import { binanceOracle } from "../market-data/binance-oracle.client.js";
-import type { TickerSnapshot } from "../market-data/price-oracle.interface.js";
+import {
+  binanceOracle,
+  type CandleBar,
+  type CandleInterval,
+} from "../market-data/binance-oracle.client.js";
+import type { MarketDataHealth, TickerSnapshot } from "../market-data/price-oracle.interface.js";
 import { NotFoundError, ServiceUnavailableError } from "../../utils/errors.js";
 import type { MarketRecord } from "./market.types.js";
 
@@ -12,6 +16,13 @@ export interface MarketWithTicker {
 export interface MarketTickerView {
   marketSymbol: string;
   snapshot: TickerSnapshot;
+}
+
+export interface MarketKlinesView {
+  marketSymbol: string;
+  externalSymbol: string;
+  interval: CandleInterval;
+  candles: CandleBar[];
 }
 
 export class MarketService {
@@ -50,6 +61,35 @@ export class MarketService {
       marketSymbol: market.symbol,
       snapshot,
     };
+  }
+
+  async getMarketKlines(
+    rawSymbol: string,
+    interval: CandleInterval = "1h",
+    limit: number = 200,
+  ): Promise<MarketKlinesView> {
+    const symbol = rawSymbol.trim().toUpperCase();
+    const market = await marketRepository.findBySymbol(symbol);
+    if (!market) {
+      throw new NotFoundError(`Market '${symbol}' was not found`);
+    }
+
+    if (!market.externalSymbol) {
+      throw new NotFoundError(`Market '${symbol}' does not have an external historical feed`);
+    }
+
+    const candles = await binanceOracle.getCandles(market.externalSymbol, interval, limit);
+
+    return {
+      marketSymbol: market.symbol,
+      externalSymbol: market.externalSymbol,
+      interval,
+      candles,
+    };
+  }
+
+  getMarketDataHealth(): MarketDataHealth {
+    return binanceOracle.getHealth();
   }
 }
 

@@ -12,10 +12,13 @@ export async function resetTestDatabase(): Promise<void> {
       "orders",
       "markets",
       "ledger_entries",
+      "demo_grants",
       "withdrawals",
       "deposits",
       "wallets",
       "sessions",
+      "email_delivery_logs",
+      "email_verification_tokens",
       "users",
       "assets"
     RESTART IDENTITY CASCADE

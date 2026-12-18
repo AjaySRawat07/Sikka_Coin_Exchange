@@ -30,5 +30,23 @@ export const loginSchema = z.object({
     .min(1, "Password is required"),
 });
 
+export const verifyEmailSchema = z.object({
+  token: z
+    .string({ message: "Verification token is required" })
+    .trim()
+    .min(16, "Invalid verification token")
+    .max(256, "Invalid verification token"),
+});
+
+export const resendVerificationSchema = z.object({
+  email: z
+    .string({ message: "Email is required" })
+    .trim()
+    .toLowerCase()
+    .email("Please provide a valid email address"),
+});
+
 export type RegisterSchema = z.infer<typeof registerSchema>;
 export type LoginSchema = z.infer<typeof loginSchema>;
+export type VerifyEmailSchema = z.infer<typeof verifyEmailSchema>;
+export type ResendVerificationSchema = z.infer<typeof resendVerificationSchema>;

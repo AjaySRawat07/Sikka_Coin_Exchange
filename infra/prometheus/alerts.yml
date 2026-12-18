@@ -1,0 +1,29 @@
+groups:
+  - name: sikka_financial_and_runtime_alerts
+    rules:
+      - alert: SikkaLedgerDriftDetected
+        expr: sikka_ledger_drift_wallets > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ACID Ledger Drift Detected on Sikka Exchange"
+          description: "{{ $value }} wallet(s) diverged from append-only ledger_entries sum."
+
+      - alert: SikkaOracleStaleQuotes
+        expr: sikka_binance_oracle_stale_symbols > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Binance market-data quotes are stale"
+          description: "{{ $value }} configured symbol(s) have not received fresh ticks in >15s."
+
+      - alert: SikkaHighHttp5xxRate
+        expr: sum(rate(sikka_http_request_duration_seconds_count{status_code=~"5.."}[5m])) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated HTTP 5xx error rate on Sikka API"
+          description: "Backend is returning >0.5 HTTP 5xx responses/sec over 5m."

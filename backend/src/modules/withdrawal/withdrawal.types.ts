@@ -20,6 +20,8 @@ export interface WithdrawalAssetInfo {
 export interface WithdrawalAssetConfig extends WithdrawalAssetInfo {
   minWithdrawal: Prisma.Decimal;
   isActive: boolean;
+  isVirtual?: boolean;
+  canWithdraw?: boolean;
 }
 
 export interface WithdrawalRecord {

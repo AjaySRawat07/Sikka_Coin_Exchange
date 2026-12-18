@@ -1,7 +1,12 @@
 import { EventEmitter } from "node:events";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import WebSocket from "ws";
-import { BinanceOracleClient, parseBinanceStreamPayload } from "../binance-oracle.client.js";
+import {
+  BinanceOracleClient,
+  parseBinance24hPayload,
+  parseBinanceStreamPayload,
+} from "../binance-oracle.client.js";
+import { ServiceUnavailableError } from "../../../utils/errors.js";
 import { eventBus } from "../../realtime/event-bus.js";
 
 class FakeSocket extends EventEmitter {
@@ -131,5 +136,77 @@ describe("BinanceOracleClient", () => {
     ]);
 
     await client.stop();
+  });
+
+  it("parses @ticker 24h payloads, caches klines from Binance without fabricating on failure, and reports health", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        [1700000000000, "94000.00", "95500.00", "93800.00", "95100.00", "123.45", 1700003599999],
+      ],
+    });
+
+    const statsRaw = JSON.stringify({
+      stream: "solusdt@ticker",
+      data: {
+        e: "24hrTicker",
+        s: "SOLUSDT",
+        c: "185.50",
+        p: "5.50",
+        P: "3.06",
+        h: "188.00",
+        l: "178.00",
+        v: "150000",
+        q: "27500000",
+      },
+    });
+    expect(parseBinance24hPayload(statsRaw)).toMatchObject({
+      symbol: "SOLUSDT",
+      priceChangePercent: "3.06",
+    });
+
+    const client = new BinanceOracleClient({
+      symbols: ["solusdt"],
+      fetchFn: fetchMock,
+    });
+
+    client.ingestRawPayload(
+      JSON.stringify({
+        stream: "solusdt@bookTicker",
+        data: { u: 5, s: "SOLUSDT", b: "185.40", B: "10", a: "185.60", A: "12" },
+      }),
+      50_000,
+    );
+    client.ingestRawPayload(statsRaw, 50_100);
+
+    const snap = client.getTicker("SOLUSDT");
+    expect(snap?.midPrice.toFixed()).toBe("185.5");
+    expect(snap?.priceChangePercent24h?.toFixed()).toBe("3.06");
+    expect(snap?.high24h?.toFixed()).toBe("188");
+
+    const bars1 = await client.getCandles("SOLUSDT", "1h", 100, 50_200);
+    const bars2 = await client.getCandles("SOLUSDT", "1h", 100, 55_000);
+    expect(bars1).toEqual([
+      {
+        time: 1700000000,
+        open: "94000.00",
+        high: "95500.00",
+        low: "93800.00",
+        close: "95100.00",
+        volume: "123.45",
+      },
+    ]);
+    expect(bars2).toEqual(bars1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Cache expired or different interval failing must throw ServiceUnavailableError rather than fabricating
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 429 });
+    await expect(client.getCandles("SOLUSDT", "5m", 100, 60_000)).rejects.toThrow(
+      ServiceUnavailableError,
+    );
+
+    const health = client.getHealth();
+    expect(health.provider).toBe("BINANCE_VISION");
+    expect(health.subscribedSymbols).toEqual(["SOLUSDT"]);
   });
 });

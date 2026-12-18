@@ -1,6 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { withdrawalRepository } from "./withdrawal.repository.js";
-import { BadRequestError, ConflictError, NotFoundError } from "../../utils/errors.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "../../utils/errors.js";
 import { withWalletTotal } from "../wallet/wallet.utils.js";
 import type {
   CreateWithdrawalInput,
@@ -86,6 +91,12 @@ export class WithdrawalService {
 
     if (!asset.isActive) {
       throw new BadRequestError(`Asset '${asset.symbol}' is not active for withdrawals`);
+    }
+
+    if (asset.isVirtual || asset.canWithdraw === false) {
+      throw new ForbiddenError(
+        `Asset '${asset.symbol}' is a non-withdrawable virtual demo asset`,
+      );
     }
 
     if (amountDecimal.decimalPlaces() > asset.precision) {

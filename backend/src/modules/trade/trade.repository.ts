@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
-import { LedgerEntryType, OrderSide, OrderStatus, Prisma, UserStatus } from "@prisma/client";
+import {
+  LedgerEntryType,
+  OrderSide,
+  OrderStatus,
+  Prisma,
+  UserStatus,
+  WalletScope,
+} from "@prisma/client";
 import prisma from "../../config/prisma.js";
 import { ConflictError } from "../../utils/errors.js";
 import { walletSelect } from "../wallet/wallet.select.js";
@@ -34,6 +41,7 @@ const tradeSelect = {
   market: {
     select: {
       symbol: true,
+      scope: true,
     },
   },
 } satisfies Prisma.TradeSelect;
@@ -59,6 +67,7 @@ const orderSelect = {
   market: {
     select: {
       symbol: true,
+      scope: true,
     },
   },
   lockedAsset: {
@@ -106,10 +115,23 @@ export class TradeRepository {
     });
   }
 
-  async findUserTrades(userId: string, limit: number = 50): Promise<TradeRecord[]> {
+  async findUserTrades(
+    userId: string,
+    limit: number = 50,
+    filter?: { scope?: WalletScope; marketSymbol?: string },
+  ): Promise<TradeRecord[]> {
+    const marketFilter: Prisma.MarketWhereInput = {};
+    if (filter?.scope) {
+      marketFilter.scope = filter.scope;
+    }
+    if (filter?.marketSymbol) {
+      marketFilter.symbol = filter.marketSymbol.trim().toUpperCase();
+    }
+
     return prisma.trade.findMany({
       where: {
         OR: [{ buyerId: userId }, { sellerId: userId }],
+        ...(Object.keys(marketFilter).length > 0 ? { market: marketFilter } : {}),
       },
       select: tradeSelect,
       orderBy: { sequence: "desc" },
@@ -119,6 +141,7 @@ export class TradeRepository {
 
   async settleMatchedOrder(params: SettleMatchedOrderParams): Promise<SettleMatchedOrderResult> {
     const { takerOrderId, takerUserId, market, fills, stpTriggered } = params;
+    const marketScope = market.scope ?? WalletScope.STANDARD;
     const now = new Date();
 
     return prisma.$transaction(async (tx) => {
@@ -165,9 +188,9 @@ export class TradeRepository {
 
       for (const pair of requiredWalletPairs.values()) {
         await tx.$executeRaw`
-          INSERT INTO "wallets" ("id", "user_id", "asset_id", "available", "locked", "created_at", "updated_at")
-          VALUES (${crypto.randomUUID()}, ${pair.userId}, ${pair.assetId}, 0, 0, ${now}, ${now})
-          ON CONFLICT ("user_id", "asset_id") DO NOTHING
+          INSERT INTO "wallets" ("id", "user_id", "asset_id", "scope", "available", "locked", "created_at", "updated_at")
+          VALUES (${crypto.randomUUID()}, ${pair.userId}, ${pair.assetId}, ${marketScope}::"WalletScope", 0, 0, ${now}, ${now})
+          ON CONFLICT ("user_id", "asset_id", "scope") DO NOTHING
         `;
       }
 
@@ -224,6 +247,7 @@ export class TradeRepository {
           OR: Array.from(requiredWalletPairs.values()).map((p) => ({
             userId: p.userId,
             assetId: p.assetId,
+            scope: marketScope,
           })),
         },
         select: { id: true, userId: true, assetId: true },
@@ -332,12 +356,13 @@ export class TradeRepository {
         const buyerFeeRate = isBuyerMaker ? market.makerFeeRate : market.takerFeeRate;
         const sellerFeeRate = isBuyerMaker ? market.takerFeeRate : market.makerFeeRate;
 
+        const feePrecision = market.quoteAsset?.precision ?? 18;
         const buyerFee = quoteAmount
           .mul(buyerFeeRate)
-          .toDecimalPlaces(18, Prisma.Decimal.ROUND_DOWN);
+          .toDecimalPlaces(feePrecision, Prisma.Decimal.ROUND_DOWN);
         const sellerFee = quoteAmount
           .mul(sellerFeeRate)
-          .toDecimalPlaces(18, Prisma.Decimal.ROUND_DOWN);
+          .toDecimalPlaces(feePrecision, Prisma.Decimal.ROUND_DOWN);
 
         // Guard remaining order quantities before committing
         if (

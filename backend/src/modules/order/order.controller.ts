@@ -17,6 +17,7 @@ function serializeOrder(order: OrderRecord): SerializedOrder {
     userId: order.userId,
     marketId: order.marketId,
     marketSymbol: order.market.symbol,
+    marketScope: order.market.scope ?? "STANDARD",
     side: order.side,
     type: order.type,
     status: order.status,

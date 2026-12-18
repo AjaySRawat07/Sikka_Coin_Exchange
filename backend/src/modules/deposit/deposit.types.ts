@@ -19,6 +19,8 @@ export interface DepositAssetInfo {
 export interface DepositAssetConfig extends DepositAssetInfo {
   minDeposit: Prisma.Decimal;
   isActive: boolean;
+  isVirtual?: boolean;
+  canDeposit?: boolean;
 }
 
 export interface DepositRecord {

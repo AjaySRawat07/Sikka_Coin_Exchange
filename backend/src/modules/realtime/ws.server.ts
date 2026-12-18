@@ -10,6 +10,7 @@ import type { MarketRecord } from "../market/market.types.js";
 import { ChannelManager, type SocketLike } from "./channel.manager.js";
 import { eventBus, type RealtimeEventBus } from "./event-bus.js";
 import type { ServerWsMessage } from "./realtime.types.js";
+import { wsActiveConnectionsGauge } from "../../infra/metrics.js";
 
 const DEFAULT_WS_PATH = "/ws";
 const DEFAULT_MAX_PAYLOAD_BYTES = 64 * 1024;
@@ -161,6 +162,7 @@ export class RealtimeWsServer {
         client.ping();
       }
     }
+    wsActiveConnectionsGauge.set(this.wss.clients.size);
   }
 
   async close(): Promise<void> {
@@ -177,6 +179,7 @@ export class RealtimeWsServer {
     const wss = this.wss;
     this.wss = null;
     this.channels.clear();
+    wsActiveConnectionsGauge.set(0);
 
     if (!wss) {
       return;
@@ -193,6 +196,7 @@ export class RealtimeWsServer {
 
   private handleConnection(ws: WebSocket): void {
     this.isAliveMap.set(ws, true);
+    wsActiveConnectionsGauge.set(this.wss?.clients.size ?? 0);
 
     ws.on("pong", () => {
       this.isAliveMap.set(ws, true);
@@ -206,6 +210,7 @@ export class RealtimeWsServer {
     ws.on("close", () => {
       this.channels.removeClient(ws);
       this.isAliveMap.delete(ws);
+      wsActiveConnectionsGauge.set(this.wss?.clients.size ?? 0);
     });
 
     ws.on("error", (err) => {

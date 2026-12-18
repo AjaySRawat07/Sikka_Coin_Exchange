@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WalletScope } from "@prisma/client";
 
 export const assetSymbolParamSchema = z.object({
   assetSymbol: z
@@ -10,4 +11,9 @@ export const assetSymbolParamSchema = z.object({
     .regex(/^[A-Z0-9]+$/, "Asset symbol must be alphanumeric"),
 });
 
+export const walletScopeQuerySchema = z.object({
+  scope: z.nativeEnum(WalletScope).optional(),
+});
+
 export type AssetSymbolParam = z.infer<typeof assetSymbolParamSchema>;
+export type WalletScopeQuery = z.infer<typeof walletScopeQuerySchema>;

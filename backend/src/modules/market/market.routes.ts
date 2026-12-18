@@ -8,8 +8,16 @@ router.get("/", (req, res, next) => {
   marketController.getMarkets(req, res, next);
 });
 
+router.get("/health", (req, res, next) => {
+  marketController.getHealth(req, res, next);
+});
+
 router.get("/:symbol/ticker", (req, res, next) => {
   marketController.getMarketTicker(req, res, next);
+});
+
+router.get("/:symbol/klines", (req, res, next) => {
+  marketController.getMarketKlines(req, res, next);
 });
 
 router.get("/:symbol/orderbook", (req, res, next) => {

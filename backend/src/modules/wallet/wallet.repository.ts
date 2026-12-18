@@ -1,26 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, WalletScope } from "@prisma/client";
 import prisma from "../../config/prisma.js";
+import { walletSelect } from "./wallet.select.js";
 import type { WalletAssetInfo, WalletRecord } from "./wallet.types.js";
-
-const walletSelect = {
-  id: true,
-  userId: true,
-  assetId: true,
-  available: true,
-  locked: true,
-  createdAt: true,
-  updatedAt: true,
-  asset: {
-    select: {
-      id: true,
-      symbol: true,
-      name: true,
-      type: true,
-      precision: true,
-      isActive: true,
-    },
-  },
-} satisfies Prisma.WalletSelect;
 
 export class WalletRepository {
   async findAssetBySymbol(symbol: string): Promise<WalletAssetInfo | null> {
@@ -33,6 +14,10 @@ export class WalletRepository {
         type: true,
         precision: true,
         isActive: true,
+        isVirtual: true,
+        canDeposit: true,
+        canWithdraw: true,
+        logoSymbol: true,
       },
     });
   }
@@ -41,31 +26,44 @@ export class WalletRepository {
     return prisma.wallet.findMany({
       where: { userId },
       select: walletSelect,
-      orderBy: {
-        asset: {
-          symbol: "asc",
+      orderBy: [
+        { scope: "desc" },
+        {
+          asset: {
+            symbol: "asc",
+          },
         },
-      },
+      ],
     });
   }
 
-  async findByUserAndAsset(userId: string, assetId: string): Promise<WalletRecord | null> {
+  async findByUserAndAsset(
+    userId: string,
+    assetId: string,
+    scope: WalletScope = WalletScope.STANDARD,
+  ): Promise<WalletRecord | null> {
     return prisma.wallet.findUnique({
       where: {
-        userId_assetId: {
+        userId_assetId_scope: {
           userId,
           assetId,
+          scope,
         },
       },
       select: walletSelect,
     });
   }
 
-  async create(userId: string, assetId: string): Promise<WalletRecord> {
+  async create(
+    userId: string,
+    assetId: string,
+    scope: WalletScope = WalletScope.STANDARD,
+  ): Promise<WalletRecord> {
     return prisma.wallet.create({
       data: {
         userId,
         assetId,
+        scope,
         available: new Prisma.Decimal(0),
         locked: new Prisma.Decimal(0),
       },

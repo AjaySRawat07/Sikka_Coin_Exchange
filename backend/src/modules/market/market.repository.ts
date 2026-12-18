@@ -5,6 +5,7 @@ import type { MarketRecord } from "./market.types.js";
 const marketSelect = {
   id: true,
   symbol: true,
+  scope: true,
   baseAssetId: true,
   quoteAssetId: true,
   status: true,
@@ -24,6 +25,8 @@ const marketSelect = {
       name: true,
       type: true,
       precision: true,
+      isVirtual: true,
+      logoSymbol: true,
     },
   },
   quoteAsset: {
@@ -33,6 +36,8 @@ const marketSelect = {
       name: true,
       type: true,
       precision: true,
+      isVirtual: true,
+      logoSymbol: true,
     },
   },
 } satisfies Prisma.MarketSelect;

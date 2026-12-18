@@ -1,4 +1,5 @@
-import { MarketStatus, OrderSide, OrderStatus, Prisma } from "@prisma/client";
+import crypto from "node:crypto";
+import { MarketStatus, OrderSide, OrderStatus, Prisma, WalletScope } from "@prisma/client";
 import prisma from "../../config/prisma.js";
 import { binanceOracle } from "../market-data/binance-oracle.client.js";
 import type { PriceOracle } from "../market-data/price-oracle.interface.js";
@@ -26,6 +27,7 @@ export interface MarketMakerWorkerOptions {
   oracle?: PriceOracle;
   resolveBotUserId?: () => Promise<string | null>;
   nowFn?: () => number;
+  bootId?: string;
 }
 
 export class MarketMakerWorker {
@@ -33,6 +35,7 @@ export class MarketMakerWorker {
   private readonly oracle: PriceOracle;
   private readonly resolveBotUserIdFn: () => Promise<string | null>;
   private readonly nowFn: () => number;
+  private readonly bootId: string;
 
   private botUserId: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -48,6 +51,7 @@ export class MarketMakerWorker {
     this.config = options.config ?? loadMarketMakerConfig();
     this.oracle = options.oracle ?? binanceOracle;
     this.nowFn = options.nowFn ?? (() => Date.now());
+    this.bootId = options.bootId ?? crypto.randomUUID().slice(0, 8);
     this.resolveBotUserIdFn =
       options.resolveBotUserId ??
       (async () => {
@@ -145,8 +149,14 @@ export class MarketMakerWorker {
     await this.cancelOrdersSafely(userId, openOrders.map((o) => o.id));
 
     // 4. Read updated available/total balances through WalletService and compute fresh ladder
+    const marketScope = market.scope ?? WalletScope.STANDARD;
     const wallets = await walletService.getUserWallets(userId);
-    const balances = this.extractBalances(wallets, market.baseAssetId, market.quoteAssetId);
+    const balances = this.extractBalances(
+      wallets,
+      market.baseAssetId,
+      market.quoteAssetId,
+      marketScope,
+    );
     const plan = calculateLadderQuotes(ticker.midPrice, market, balances, marketCfg);
 
     const cycleId = ++this.cycleCounter;
@@ -164,7 +174,7 @@ export class MarketMakerWorker {
           side: intent.side,
           price: intent.price.toFixed(),
           quantity: intent.quantity.toFixed(),
-          idempotencyKey: `mm:${market.symbol}:${cycleId}:${intent.side}:${intent.levelIndex}`,
+          idempotencyKey: `mm:${market.symbol}:${this.bootId}:${cycleId}:${intent.side}:${intent.levelIndex}`,
         });
       } catch (error) {
         // Skip individual level failures (e.g. balance changed mid-cycle) without killing the loop
@@ -270,12 +280,20 @@ export class MarketMakerWorker {
   }
 
   private extractBalances(
-    wallets: Array<{ assetId: string; available: Prisma.Decimal; total: Prisma.Decimal }>,
+    wallets: Array<{
+      assetId: string;
+      scope?: WalletScope;
+      available: Prisma.Decimal;
+      total: Prisma.Decimal;
+    }>,
     baseAssetId: string,
     quoteAssetId: string,
+    scope: WalletScope,
   ): BotAssetBalances {
-    const base = wallets.find((w) => w.assetId === baseAssetId);
-    const quote = wallets.find((w) => w.assetId === quoteAssetId);
+    const matchesScope = (walletScope?: WalletScope) =>
+      (walletScope ?? WalletScope.STANDARD) === scope;
+    const base = wallets.find((w) => w.assetId === baseAssetId && matchesScope(w.scope));
+    const quote = wallets.find((w) => w.assetId === quoteAssetId && matchesScope(w.scope));
 
     return {
       baseAvailable: base?.available ?? new Prisma.Decimal(0),

@@ -15,6 +15,7 @@ function serializeUserTrade(trade: TradeRecord, userId: string) {
   return {
     id: trade.id,
     marketSymbol: trade.market.symbol,
+    scope: trade.market.scope ?? (trade.market.symbol.endsWith("_VUSD") ? "DEMO" : "STANDARD"),
     orderId,
     side: isBuyer ? "BUY" : "SELL",
     role: orderId === trade.makerOrderId ? "MAKER" : "TAKER",
@@ -121,7 +122,18 @@ export class TradeController {
         return;
       }
 
-      const trades = await tradeService.getUserTrades(req.auth.userId, queryResult.data.limit);
+      const filter =
+        queryResult.data.scope || queryResult.data.marketSymbol
+          ? {
+              ...(queryResult.data.scope ? { scope: queryResult.data.scope } : {}),
+              ...(queryResult.data.marketSymbol
+                ? { marketSymbol: queryResult.data.marketSymbol }
+                : {}),
+            }
+          : undefined;
+      const trades = filter
+        ? await tradeService.getUserTrades(req.auth.userId, queryResult.data.limit, filter)
+        : await tradeService.getUserTrades(req.auth.userId, queryResult.data.limit);
 
       res.status(200).json({
         success: true,

@@ -80,8 +80,12 @@ export class TradeService {
     return tradeRepository.findMarketTrades(market.id, limit);
   }
 
-  async getUserTrades(userId: string, limit: number = 50): Promise<TradeRecord[]> {
-    return tradeRepository.findUserTrades(userId, limit);
+  async getUserTrades(
+    userId: string,
+    limit: number = 50,
+    filter?: { scope?: "STANDARD" | "DEMO"; marketSymbol?: string },
+  ): Promise<TradeRecord[]> {
+    return tradeRepository.findUserTrades(userId, limit, filter);
   }
 }
 

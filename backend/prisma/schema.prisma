@@ -19,6 +19,11 @@ enum AssetType {
   CRYPTO
 }
 
+enum WalletScope {
+  STANDARD
+  DEMO
+}
+
 enum LedgerEntryType {
   DEPOSIT
   WITHDRAWAL_LOCK
@@ -30,6 +35,7 @@ enum LedgerEntryType {
   TRADE_CREDIT
   FEE
   ADJUSTMENT
+  WELCOME_BONUS
 }
 
 enum DepositStatus {
@@ -67,6 +73,17 @@ enum OrderStatus {
   REJECTED
 }
 
+enum EmailDeliveryStatus {
+  QUEUED
+  ACCEPTED
+  DELIVERED
+  BOUNCED
+  COMPLAINED
+  FAILED
+  SUPPRESSED
+  SKIPPED
+}
+
 model User {
   id              String     @id @default(uuid())
   email           String     @unique
@@ -82,12 +99,51 @@ model User {
   wallets     Wallet[]
   deposits    Deposit[]
   withdrawals Withdrawal[]
-  orders      Order[]
-  buyTrades   Trade[]      @relation("TradeBuyer")
-  sellTrades  Trade[]      @relation("TradeSeller")
+  orders                  Order[]
+  buyTrades               Trade[]                  @relation("TradeBuyer")
+  sellTrades              Trade[]                  @relation("TradeSeller")
+  emailVerificationTokens EmailVerificationToken[]
+  emailDeliveryLogs       EmailDeliveryLog[]
+  demoGrant               DemoGrant?
 
   @@index([status])
   @@map("users")
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
+}
+
+model EmailDeliveryLog {
+  id                String              @id @default(uuid())
+  userId            String?             @map("user_id")
+  recipient         String
+  template          String
+  provider          String              @default("NODEMAILER_SMTP")
+  providerMessageId String?             @unique @map("provider_message_id")
+  status            EmailDeliveryStatus @default(QUEUED)
+  lastEventType     String?             @map("last_event_type")
+  errorMessage      String?             @map("error_message")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([recipient, createdAt])
+  @@index([status])
+  @@map("email_delivery_logs")
 }
 
 model Session {
@@ -122,37 +178,62 @@ model Asset {
   minDeposit    Decimal   @default(0) @map("min_deposit") @db.Decimal(36, 18)
   minWithdrawal Decimal   @default(0) @map("min_withdrawal") @db.Decimal(36, 18)
   isActive      Boolean   @default(true) @map("is_active")
+  isVirtual     Boolean   @default(false) @map("is_virtual")
+  canDeposit    Boolean   @default(true) @map("can_deposit")
+  canWithdraw   Boolean   @default(true) @map("can_withdraw")
+  logoSymbol    String?   @map("logo_symbol")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   wallets      Wallet[]
-  baseMarkets  Market[] @relation("MarketBaseAsset")
-  quoteMarkets Market[] @relation("MarketQuoteAsset")
-  lockedOrders Order[]  @relation("OrderLockedAsset")
+  baseMarkets  Market[]    @relation("MarketBaseAsset")
+  quoteMarkets Market[]    @relation("MarketQuoteAsset")
+  lockedOrders Order[]     @relation("OrderLockedAsset")
+  demoGrants   DemoGrant[]
 
   @@index([isActive])
   @@map("assets")
 }
 
 model Wallet {
-  id        String   @id @default(uuid())
-  userId    String   @map("user_id")
-  assetId   String   @map("asset_id")
-  available Decimal  @default(0) @db.Decimal(36, 18)
-  locked    Decimal  @default(0) @db.Decimal(36, 18)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id        String      @id @default(uuid())
+  userId    String      @map("user_id")
+  assetId   String      @map("asset_id")
+  scope     WalletScope @default(STANDARD)
+  available Decimal     @default(0) @db.Decimal(36, 18)
+  locked    Decimal     @default(0) @db.Decimal(36, 18)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
 
   user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   asset         Asset         @relation(fields: [assetId], references: [id], onDelete: Restrict)
   ledgerEntries LedgerEntry[]
   deposits      Deposit[]
   withdrawals   Withdrawal[]
+  demoGrants    DemoGrant[]
 
-  @@unique([userId, assetId])
-  @@index([userId])
+  @@unique([userId, assetId, scope])
+  @@index([userId, scope])
   @@index([assetId])
   @@map("wallets")
+}
+
+model DemoGrant {
+  id             String   @id @default(uuid())
+  userId         String   @unique @map("user_id")
+  walletId       String   @map("wallet_id")
+  assetId        String   @map("asset_id")
+  amount         Decimal  @db.Decimal(36, 18)
+  reason         String   @default("WELCOME_BONUS")
+  idempotencyKey String   @unique @map("idempotency_key")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  asset  Asset  @relation(fields: [assetId], references: [id], onDelete: Restrict)
+
+  @@index([walletId])
+  @@map("demo_grants")
 }
 
 model LedgerEntry {
@@ -229,6 +310,7 @@ model Market {
   symbol         String       @unique
   baseAssetId    String       @map("base_asset_id")
   quoteAssetId   String       @map("quote_asset_id")
+  scope          WalletScope  @default(STANDARD)
   status         MarketStatus @default(TRADING)
   tickSize       Decimal      @map("tick_size") @db.Decimal(36, 18)
   stepSize       Decimal      @map("step_size") @db.Decimal(36, 18)
@@ -245,8 +327,9 @@ model Market {
   orders     Order[]
   trades     Trade[]
 
-  @@unique([baseAssetId, quoteAssetId])
+  @@unique([baseAssetId, quoteAssetId, scope])
   @@index([status])
+  @@index([scope])
   @@map("markets")
 }
 

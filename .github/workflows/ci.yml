@@ -1,0 +1,151 @@
+name: Sikka Exchange CI & Container Security
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  packages: write
+  security-events: write
+
+jobs:
+  backend:
+    name: Backend Typecheck, Unit & Integration Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: sikka_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/sikka_test?schema=public
+      TEST_DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/sikka_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-test-jwt-secret-key-at-least-32-chars!!
+      JWT_ISSUER: sikka-exchange
+      JWT_AUDIENCE: sikka-api
+      EMAIL_MODE: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run test:integration
+
+  frontend:
+    name: Frontend Typecheck, Lint, Tests & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx next typegen
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  containers:
+    name: Multi-Stage Docker Build, Trivy Scan & GHCR Publish
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set lowercase repository owner
+        id: meta
+        run: |
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend image for Trivy scan
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          load: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/sikka-backend:${{ github.sha }}
+
+      - name: Build Frontend image for Trivy scan
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          load: true
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/sikka-frontend:${{ github.sha }}
+
+      - name: Run Trivy CVE vulnerability scan (Backend)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ steps.meta.outputs.owner }}/sikka-backend:${{ github.sha }}
+          format: table
+          exit-code: "0"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Run Trivy CVE vulnerability scan (Frontend)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ steps.meta.outputs.owner }}/sikka-frontend:${{ github.sha }}
+          format: table
+          exit-code: "0"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Backend & Frontend images to GHCR
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        run: |
+          docker tag ghcr.io/${{ steps.meta.outputs.owner }}/sikka-backend:${{ github.sha }} ghcr.io/${{ steps.meta.outputs.owner }}/sikka-backend:latest
+          docker tag ghcr.io/${{ steps.meta.outputs.owner }}/sikka-frontend:${{ github.sha }} ghcr.io/${{ steps.meta.outputs.owner }}/sikka-frontend:latest
+          docker push ghcr.io/${{ steps.meta.outputs.owner }}/sikka-backend:${{ github.sha }}
+          docker push ghcr.io/${{ steps.meta.outputs.owner }}/sikka-backend:latest
+          docker push ghcr.io/${{ steps.meta.outputs.owner }}/sikka-frontend:${{ github.sha }}
+          docker push ghcr.io/${{ steps.meta.outputs.owner }}/sikka-frontend:latest

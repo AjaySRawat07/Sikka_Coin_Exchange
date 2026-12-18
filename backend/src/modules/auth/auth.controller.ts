@@ -1,13 +1,19 @@
 import type { Request, Response, NextFunction } from "express";
 import type { } from "../../types/express.js";
 import { authService } from "./auth.service.js";
-import { registerSchema, loginSchema } from "./auth.validation.js";
+import { emailService } from "../../common/services/email.service.js";
+import {
+  registerSchema,
+  loginSchema,
+  verifyEmailSchema,
+  resendVerificationSchema,
+} from "./auth.validation.js";
 import {
   REFRESH_TOKEN_COOKIE_NAME,
   setRefreshTokenCookie,
   clearRefreshTokenCookie,
 } from "../../common/utils/cookies.js";
-import { AppError, UnauthorizedError, ForbiddenError } from "../../utils/errors.js";
+import { UnauthorizedError, ForbiddenError } from "../../utils/errors.js";
 
 export class AuthController {
   // Handles POST /api/auth/register
@@ -44,14 +50,6 @@ export class AuthController {
         },
       });
     } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-        });
-        return;
-      }
-
       next(error);
     }
   }
@@ -97,14 +95,6 @@ export class AuthController {
         },
       });
     } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-        });
-        return;
-      }
-
       next(error);
     }
   }
@@ -138,14 +128,6 @@ export class AuthController {
     } catch (error) {
       if (error instanceof UnauthorizedError || error instanceof ForbiddenError) {
         clearRefreshTokenCookie(res);
-      }
-
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({
-          success: false,
-          message: error.message,
-        });
-        return;
       }
 
       next(error);
@@ -189,16 +171,64 @@ export class AuthController {
         },
       });
     } catch (error) {
-      if (error instanceof AppError) {
-        res.status(error.statusCode).json({
+      next(error);
+    }
+  }
+
+  // Handles POST /api/auth/verify-email
+  async verifyEmail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parseResult = verifyEmailSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        res.status(400).json({
           success: false,
-          message: error.message,
+          message: parseResult.error.issues[0]?.message ?? "Invalid verification token",
         });
         return;
       }
 
+      const user = await authService.verifyEmail(parseResult.data.token);
+
+      res.status(200).json({
+        success: true,
+        message: "Email verified successfully. You can now sign in.",
+        data: {
+          user,
+        },
+      });
+    } catch (error) {
       next(error);
     }
+  }
+
+  // Handles POST /api/auth/resend-verification
+  async resendVerification(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parseResult = resendVerificationSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        res.status(400).json({
+          success: false,
+          message: parseResult.error.issues[0]?.message ?? "Valid email is required",
+        });
+        return;
+      }
+
+      await authService.resendVerification(parseResult.data.email);
+
+      res.status(200).json({
+        success: true,
+        message: "If an unverified account exists for that email, a verification link has been sent.",
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  getEmailHealth(_req: Request, res: Response): void {
+    res.status(200).json({
+      success: true,
+      data: emailService.getHealth(),
+    });
   }
 }
 

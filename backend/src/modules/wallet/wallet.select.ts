@@ -4,6 +4,7 @@ export const walletSelect = {
   id: true,
   userId: true,
   assetId: true,
+  scope: true,
   available: true,
   locked: true,
   createdAt: true,
@@ -16,6 +17,10 @@ export const walletSelect = {
       type: true,
       precision: true,
       isActive: true,
+      isVirtual: true,
+      canDeposit: true,
+      canWithdraw: true,
+      logoSymbol: true,
     },
   },
 } satisfies Prisma.WalletSelect;

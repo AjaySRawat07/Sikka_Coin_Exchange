@@ -1,6 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
+import { WalletScope } from "@prisma/client";
 import { walletService } from "./wallet.service.js";
-import { assetSymbolParamSchema } from "./wallet.schema.js";
+import { demoGrantService } from "./demo-grant.service.js";
+import { assetSymbolParamSchema, walletScopeQuerySchema } from "./wallet.schema.js";
 import type { SerializedWallet, WalletWithTotal } from "./wallet.types.js";
 import { UnauthorizedError } from "../../utils/errors.js";
 
@@ -10,7 +12,14 @@ export function serializeWallet(wallet: WalletWithTotal): SerializedWallet {
   return {
     id: wallet.id,
     userId: wallet.userId,
-    asset: wallet.asset,
+    scope: wallet.scope ?? WalletScope.STANDARD,
+    asset: {
+      ...wallet.asset,
+      isVirtual: wallet.asset.isVirtual ?? false,
+      canDeposit: wallet.asset.canDeposit ?? true,
+      canWithdraw: wallet.asset.canWithdraw ?? true,
+      logoSymbol: wallet.asset.logoSymbol ?? wallet.asset.symbol,
+    },
     available: wallet.available.toFixed(precision),
     locked: wallet.locked.toFixed(precision),
     total: wallet.total.toFixed(precision),
@@ -26,12 +35,43 @@ export class WalletController {
         throw new UnauthorizedError("Authentication required");
       }
 
+      const queryResult = walletScopeQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          success: false,
+          message: queryResult.error.issues[0]?.message ?? "Invalid wallet scope filter",
+        });
+        return;
+      }
+
       const wallets = await walletService.getUserWallets(req.auth.userId);
+      const filteredWallets = queryResult.data.scope
+        ? wallets.filter((wallet) => wallet.scope === queryResult.data.scope)
+        : wallets;
 
       res.status(200).json({
         success: true,
         data: {
-          wallets: wallets.map(serializeWallet),
+          wallets: filteredWallets.map(serializeWallet),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getDemoGrant(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.auth) {
+        throw new UnauthorizedError("Authentication required");
+      }
+
+      const grant = await demoGrantService.getUserDemoGrant(req.auth.userId);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          grant,
         },
       });
     } catch (error) {
@@ -57,10 +97,25 @@ export class WalletController {
         return;
       }
 
-      const wallet = await walletService.getOrCreateWalletBySymbol(
-        req.auth.userId,
-        parseResult.data.assetSymbol,
-      );
+      const queryResult = walletScopeQuerySchema.safeParse(req.query);
+      if (!queryResult.success) {
+        res.status(400).json({
+          success: false,
+          message: queryResult.error.issues[0]?.message ?? "Invalid wallet scope filter",
+        });
+        return;
+      }
+
+      const wallet = queryResult.data.scope
+        ? await walletService.getOrCreateWalletBySymbol(
+            req.auth.userId,
+            parseResult.data.assetSymbol,
+            queryResult.data.scope,
+          )
+        : await walletService.getOrCreateWalletBySymbol(
+            req.auth.userId,
+            parseResult.data.assetSymbol,
+          );
 
       res.status(200).json({
         success: true,

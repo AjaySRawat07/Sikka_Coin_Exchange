@@ -1,4 +1,11 @@
-import type { MarketStatus, OrderSide, OrderStatus, OrderType, Prisma } from "@prisma/client";
+import type {
+  MarketStatus,
+  OrderSide,
+  OrderStatus,
+  OrderType,
+  Prisma,
+  WalletScope,
+} from "@prisma/client";
 import type { WalletWithTotal } from "../wallet/wallet.types.js";
 
 export interface CreateOrderInput {
@@ -26,6 +33,7 @@ export interface OrderAssetSummary {
 export interface OrderMarketConfig {
   id: string;
   symbol: string;
+  scope?: WalletScope;
   baseAssetId: string;
   quoteAssetId: string;
   status: MarketStatus;
@@ -59,6 +67,7 @@ export interface OrderRecord {
   updatedAt: Date;
   market: {
     symbol: string;
+    scope?: WalletScope;
   };
   lockedAsset: OrderAssetSummary;
 }
@@ -79,6 +88,7 @@ export interface SerializedOrder {
   userId: string;
   marketId: string;
   marketSymbol: string;
+  marketScope?: WalletScope;
   side: OrderSide;
   type: OrderType;
   status: OrderStatus;
