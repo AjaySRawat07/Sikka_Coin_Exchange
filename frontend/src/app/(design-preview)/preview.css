@@ -1,0 +1,507 @@
+/* Scoped design-preview token system (Directions A, B, C × Dark & Light)
+ * Strictly scoped to .dp-root so globals.css is untouched.
+ */
+
+.dp-root {
+  --dp-radius-sm: calc(var(--dp-radius) - 2px);
+  --dp-radius-md: var(--dp-radius);
+  --dp-radius-lg: calc(var(--dp-radius) + 2px);
+  --radius: var(--dp-radius);
+  --radius-sm: var(--dp-radius-sm);
+  --radius-md: var(--dp-radius-md);
+  --radius-lg: var(--dp-radius-lg);
+
+  font-family: var(--dp-font-sans), ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+}
+
+.dp-root .dp-mono {
+  font-family: var(--dp-font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-root .dp-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+ * DIRECTION A — BULLION INK (Classic Ink + Warm Bullion Gold)
+ * Fonts: Inter + JetBrains Mono | Radius: 6px
+ * ========================================================================== */
+.dp-root[data-dp-dir="a"] {
+  --dp-font-sans: var(--font-inter);
+  --dp-font-mono: var(--font-jetbrains-mono);
+  --dp-radius: 4px;
+  --dp-row: 20px;
+  --dp-fs-data: 12px;
+  --dp-gap: 12px;
+  --dp-pad: 12px;
+  --dp-input-h: 32px;
+}
+
+.dp-root[data-dp-dir="a"][data-dp-theme="dark"] {
+  color-scheme: dark;
+  /* 3 Elevation steps only */
+  --background: #0e1015;
+  --surface: #151821;
+  --elevated: #1d212d;
+
+  --card: #151821;
+  --card-foreground: #f3f4f6;
+  --popover: #1d212d;
+  --popover-foreground: #f3f4f6;
+  --foreground: #f3f4f6;
+  --muted: #1d212d;
+  --muted-foreground: #9ca3af;
+
+  /* Brand Accent: Bullion Gold */
+  --primary: #e5a93c;
+  --primary-foreground: #141008;
+  --dp-brand-tint: rgba(229, 169, 60, 0.14);
+  --dp-brand-border: rgba(229, 169, 60, 0.42);
+
+  --secondary: #1d212d;
+  --secondary-foreground: #f3f4f6;
+  --accent: #252b3a;
+  --accent-foreground: #f3f4f6;
+
+  /* Hairline dividers + >=3.5:1 interactive input outline */
+  --border: #252a37;
+  --input: #636d86;
+  --ring: #e5a93c;
+
+  /* Market Up / Down (WCAG AA >= 4.5:1 on every surface + depth bar) */
+  --buy: #34d399;
+  --buy-foreground: #052014;
+  --buy-depth: rgba(52, 211, 153, 0.14);
+  --sell: #f87171;
+  --sell-foreground: #2b080a;
+  --sell-depth: rgba(248, 113, 113, 0.14);
+  --destructive: #f87171;
+
+  /* DEMO vs STANDARD Mode Tints */
+  --dp-demo: #c084fc;
+  --dp-demo-tint: rgba(192, 132, 252, 0.13);
+  --dp-demo-border: rgba(192, 132, 252, 0.45);
+  --dp-spot: #e5a93c;
+  --dp-spot-tint: rgba(229, 169, 60, 0.13);
+  --dp-spot-border: rgba(229, 169, 60, 0.45);
+
+  --dp-spotlight: rgba(229, 169, 60, 0.11);
+  --dp-grid-line: rgba(243, 244, 246, 0.04);
+}
+
+.dp-root[data-dp-dir="a"][data-dp-theme="light"] {
+  color-scheme: light;
+  --background: #f6f5f1;
+  --surface: #ffffff;
+  --elevated: #efece6;
+
+  --card: #ffffff;
+  --card-foreground: #14161b;
+  --popover: #ffffff;
+  --popover-foreground: #14161b;
+  --foreground: #14161b;
+  --muted: #efece6;
+  --muted-foreground: #535864;
+
+  --primary: #855600;
+  --primary-foreground: #ffffff;
+  --dp-brand-tint: rgba(133, 86, 0, 0.1);
+  --dp-brand-border: rgba(133, 86, 0, 0.4);
+
+  --secondary: #efece6;
+  --secondary-foreground: #14161b;
+  --accent: #e5e1d8;
+  --accent-foreground: #14161b;
+
+  --border: #dcd8ce;
+  --input: #7c7a72;
+  --ring: #855600;
+
+  --buy: #0e6b38;
+  --buy-foreground: #ffffff;
+  --buy-depth: rgba(14, 107, 56, 0.12);
+  --sell: #bd1b36;
+  --sell-foreground: #ffffff;
+  --sell-depth: rgba(189, 27, 54, 0.12);
+  --destructive: #bd1b36;
+
+  --dp-demo: #6d28d9;
+  --dp-demo-tint: rgba(109, 40, 217, 0.1);
+  --dp-demo-border: rgba(109, 40, 217, 0.4);
+  --dp-spot: #855600;
+  --dp-spot-tint: rgba(133, 86, 0, 0.1);
+  --dp-spot-border: rgba(133, 86, 0, 0.4);
+
+  --dp-spotlight: rgba(180, 122, 16, 0.09);
+  --dp-grid-line: rgba(20, 22, 27, 0.045);
+}
+
+/* ==========================================================================
+ * DIRECTION B — VOLT SLATE (Electric Cool Slate + Vivid Cobalt)
+ * Fonts: Geist + Geist Mono | Radius: 8px
+ * ========================================================================== */
+.dp-root[data-dp-dir="b"] {
+  --dp-font-sans: var(--font-geist);
+  --dp-font-mono: var(--font-geist-mono);
+  --dp-radius: 10px;
+  --dp-row: 24px;
+  --dp-fs-data: 12px;
+  --dp-gap: 12px;
+  --dp-pad: 12px;
+  --dp-input-h: 34px;
+}
+
+.dp-root[data-dp-dir="b"][data-dp-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0f17;
+  --surface: #121824;
+  --elevated: #1b2334;
+
+  --card: #121824;
+  --card-foreground: #f1f5f9;
+  --popover: #1b2334;
+  --popover-foreground: #f1f5f9;
+  --foreground: #f1f5f9;
+  --muted: #1b2334;
+  --muted-foreground: #94a3b8;
+
+  /* Brand Accent: Electric Cobalt */
+  --primary: #5892ff;
+  --primary-foreground: #061126;
+  --dp-brand-tint: rgba(88, 146, 255, 0.14);
+  --dp-brand-border: rgba(88, 146, 255, 0.45);
+
+  --secondary: #1b2334;
+  --secondary-foreground: #f1f5f9;
+  --accent: #232d42;
+  --accent-foreground: #f1f5f9;
+
+  --border: #222c40;
+  --input: #607396;
+  --ring: #5892ff;
+
+  --buy: #2dd49f;
+  --buy-foreground: #042017;
+  --buy-depth: rgba(45, 212, 159, 0.14);
+  --sell: #fb7185;
+  --sell-foreground: #2b070e;
+  --sell-depth: rgba(251, 113, 133, 0.14);
+  --destructive: #fb7185;
+
+  --dp-demo: #c084fc;
+  --dp-demo-tint: rgba(192, 132, 252, 0.13);
+  --dp-demo-border: rgba(192, 132, 252, 0.45);
+  --dp-spot: #5892ff;
+  --dp-spot-tint: rgba(88, 146, 255, 0.13);
+  --dp-spot-border: rgba(88, 146, 255, 0.45);
+
+  --dp-spotlight: rgba(88, 146, 255, 0.14);
+  --dp-grid-line: rgba(241, 245, 249, 0.04);
+}
+
+.dp-root[data-dp-dir="b"][data-dp-theme="light"] {
+  color-scheme: light;
+  --background: #f4f7fb;
+  --surface: #ffffff;
+  --elevated: #ebf0f7;
+
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --foreground: #0f172a;
+  --muted: #ebf0f7;
+  --muted-foreground: #475569;
+
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --dp-brand-tint: rgba(29, 78, 216, 0.1);
+  --dp-brand-border: rgba(29, 78, 216, 0.4);
+
+  --secondary: #ebf0f7;
+  --secondary-foreground: #0f172a;
+  --accent: #dde6f3;
+  --accent-foreground: #0f172a;
+
+  --border: #d4deec;
+  --input: #718096;
+  --ring: #1d4ed8;
+
+  --buy: #047253;
+  --buy-foreground: #ffffff;
+  --buy-depth: rgba(4, 114, 83, 0.12);
+  --sell: #be123c;
+  --sell-foreground: #ffffff;
+  --sell-depth: rgba(190, 18, 60, 0.12);
+  --destructive: #be123c;
+
+  --dp-demo: #6d28d9;
+  --dp-demo-tint: rgba(109, 40, 217, 0.1);
+  --dp-demo-border: rgba(109, 40, 217, 0.4);
+  --dp-spot: #1d4ed8;
+  --dp-spot-tint: rgba(29, 78, 216, 0.1);
+  --dp-spot-border: rgba(29, 78, 216, 0.4);
+
+  --dp-spotlight: rgba(29, 78, 216, 0.08);
+  --dp-grid-line: rgba(15, 23, 42, 0.045);
+}
+
+/* ==========================================================================
+ * DIRECTION C — MINT LEDGER (Light Editorial + Deep Emerald)
+ * Fonts: Inter + IBM Plex Mono | Radius: 4px
+ * ========================================================================== */
+.dp-root[data-dp-dir="c"] {
+  --dp-font-sans: var(--font-inter);
+  --dp-font-mono: var(--font-ibm-plex-mono);
+  --dp-radius: 2px;
+  --dp-row: 28px;
+  --dp-fs-data: 14px;
+  --dp-gap: 16px;
+  --dp-pad: 20px;
+  --dp-input-h: 40px;
+}
+
+.dp-root[data-dp-dir="c"][data-dp-theme="dark"] {
+  color-scheme: dark;
+  --background: #0c110f;
+  --surface: #131a17;
+  --elevated: #1c2622;
+
+  --card: #131a17;
+  --card-foreground: #eff5f2;
+  --popover: #1c2622;
+  --popover-foreground: #eff5f2;
+  --foreground: #eff5f2;
+  --muted: #1c2622;
+  --muted-foreground: #94a89f;
+
+  /* Brand Accent: Pine Teal (kept clear of the buy-green hue) */
+  --primary: #2cb5a8;
+  --primary-foreground: #04201d;
+  --dp-brand-tint: rgba(44, 181, 168, 0.14);
+  --dp-brand-border: rgba(44, 181, 168, 0.45);
+
+  --secondary: #1c2622;
+  --secondary-foreground: #eff5f2;
+  --accent: #24322c;
+  --accent-foreground: #eff5f2;
+
+  --border: #25332d;
+  --input: #5f786d;
+  --ring: #2cb5a8;
+
+  --buy: #4ade80;
+  --buy-foreground: #05200e;
+  --buy-depth: rgba(74, 222, 128, 0.14);
+  --sell: #fb7185;
+  --sell-foreground: #2b070e;
+  --sell-depth: rgba(251, 113, 133, 0.14);
+  --destructive: #fb7185;
+
+  --dp-demo: #c084fc;
+  --dp-demo-tint: rgba(192, 132, 252, 0.13);
+  --dp-demo-border: rgba(192, 132, 252, 0.45);
+  --dp-spot: #2cb5a8;
+  --dp-spot-tint: rgba(44, 181, 168, 0.13);
+  --dp-spot-border: rgba(44, 181, 168, 0.45);
+
+  --dp-spotlight: rgba(44, 181, 168, 0.1);
+  --dp-grid-line: rgba(239, 245, 242, 0.04);
+}
+
+.dp-root[data-dp-dir="c"][data-dp-theme="light"] {
+  color-scheme: light;
+  --background: #f6f7f5;
+  --surface: #ffffff;
+  --elevated: #eceee9;
+
+  --card: #ffffff;
+  --card-foreground: #111815;
+  --popover: #ffffff;
+  --popover-foreground: #111815;
+  --foreground: #111815;
+  --muted: #eceee9;
+  --muted-foreground: #4a5751;
+
+  --primary: #0d6e6e;
+  --primary-foreground: #ffffff;
+  --dp-brand-tint: rgba(13, 110, 110, 0.1);
+  --dp-brand-border: rgba(13, 110, 110, 0.4);
+
+  --secondary: #eceee9;
+  --secondary-foreground: #111815;
+  --accent: #e0e4dc;
+  --accent-foreground: #111815;
+
+  --border: #d2d8d3;
+  --input: #718078;
+  --ring: #0d6e6e;
+
+  --buy: #126e34;
+  --buy-foreground: #ffffff;
+  --buy-depth: rgba(18, 110, 52, 0.12);
+  --sell: #be123c;
+  --sell-foreground: #ffffff;
+  --sell-depth: rgba(190, 18, 60, 0.12);
+  --destructive: #be123c;
+
+  --dp-demo: #6d28d9;
+  --dp-demo-tint: rgba(109, 40, 217, 0.1);
+  --dp-demo-border: rgba(109, 40, 217, 0.4);
+  --dp-spot: #0d6e6e;
+  --dp-spot-tint: rgba(13, 110, 110, 0.1);
+  --dp-spot-border: rgba(13, 110, 110, 0.4);
+
+  --dp-spotlight: rgba(13, 110, 110, 0.08);
+  --dp-grid-line: rgba(17, 24, 21, 0.05);
+}
+
+/* ==========================================================================
+ * Scoped Component Utilities (immune to root .dark class from ThemeProvider)
+ * ========================================================================== */
+.dp-root .dp-radius {
+  border-radius: var(--dp-radius);
+}
+
+.dp-root .dp-radius-sm {
+  border-radius: var(--dp-radius-sm);
+}
+
+.dp-root .dp-surface {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+.dp-root .dp-elevated {
+  background-color: var(--elevated);
+  color: var(--foreground);
+}
+
+.dp-root .dp-input {
+  background-color: var(--elevated);
+  border: 1px solid var(--input);
+  color: var(--foreground);
+  border-radius: var(--dp-radius);
+}
+
+.dp-root .dp-input:focus-visible {
+  border-color: var(--ring);
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.dp-root .dp-outline-btn {
+  background-color: var(--surface);
+  border: 1px solid var(--input);
+  color: var(--foreground);
+  border-radius: var(--dp-radius);
+}
+
+.dp-root .dp-outline-btn:hover {
+  background-color: var(--elevated);
+}
+
+.dp-root .dp-focus:focus-visible,
+.dp-root button:focus-visible,
+.dp-root a:focus-visible,
+.dp-root input:focus-visible,
+.dp-root [tabindex]:focus-visible,
+.dp-root [role="separator"]:focus-visible,
+.dp-root [role="combobox"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Rows inside clipped panels draw their focus ring inside the row */
+.dp-root .dp-inset-focus:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Density + spacing utilities driven by per-direction variables */
+.dp-root .dp-data {
+  font-size: var(--dp-fs-data);
+  line-height: 1.25;
+}
+
+.dp-root .dp-pad {
+  padding: var(--dp-pad);
+}
+
+.dp-root .dp-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dp-gap);
+}
+
+.dp-root .dp-input-h {
+  height: var(--dp-input-h);
+}
+
+/* Static loading placeholder: no shimmer loop on trading screens */
+.dp-root .dp-skel {
+  background-color: var(--elevated);
+  border-radius: var(--dp-radius-sm);
+}
+
+.dp-root .dp-range {
+  accent-color: var(--primary);
+  height: 20px;
+}
+
+/* Tooltip arrow follows popover surface */
+.dp-root[data-slot="tooltip-content"] svg {
+  fill: var(--popover);
+  background-color: var(--popover);
+}
+
+/* Price-tick flash animations (200ms single-shot, never looping) */
+@keyframes dpFlashUp {
+  0% {
+    background-color: var(--buy-depth);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes dpFlashDown {
+  0% {
+    background-color: var(--sell-depth);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.dp-root .dp-tick-up {
+  animation: dpFlashUp 220ms ease-out 1;
+}
+
+.dp-root .dp-tick-down {
+  animation: dpFlashDown 220ms ease-out 1;
+}
+
+.dp-root .dp-depth-bar {
+  transition: width 180ms ease-out;
+}
+
+/* Landing-only subtle architectural background (never used on trading screen) */
+.dp-root .dp-hero-spot {
+  background-image: radial-gradient(60% 50% at 50% 0%, var(--dp-spotlight), transparent 75%);
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .dp-root *,
+  .dp-root *::before,
+  .dp-root *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
